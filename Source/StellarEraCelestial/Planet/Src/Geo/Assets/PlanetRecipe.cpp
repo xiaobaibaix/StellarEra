@@ -62,6 +62,9 @@ FPlanetRecipeConfig UPlanetRecipe::ToConfig(double RadiusVoxels) const
 	C.Terrain.OldOrogenCoverage = OldOrogenCoverage;
 	C.Terrain.OldOrogenGapFraction = OldOrogenGapFraction;
 	C.Terrain.OldOrogenWidthVariation = OldOrogenWidthVariation;
+	C.Terrain.DetailAmplitudeRatio = (bSurfaceDetail && bStage3TerrainEnabled) ? DetailAmplitudeRatio : 0.f;
+	C.Terrain.DetailWavelengthRatio = DetailWavelengthRatio;
+	C.Terrain.DetailOctaves = DetailOctaves;
 	C.Volcano.bVolcanoes = bRunStage4Volcano;
 	C.Volcano.bArcVolcanoes = bArcVolcanoes;
 	C.Volcano.bHotspots = bHotspots;

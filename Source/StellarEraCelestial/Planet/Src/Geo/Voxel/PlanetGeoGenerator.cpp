@@ -44,14 +44,16 @@ TVoxelSharedRef<FVoxelGeneratorInstance> UPlanetGeoGenerator::GetInstance()
 	View.Cutaway = Cutaway;
 	View.SurfaceLayer = FPlanetBakePipeline::FindDefaultDebugLayer(SurfaceLayer);
 	View.VolumeLayer = FPlanetBakePipeline::FindDefaultDebugLayer(VolumeLayer);
-	return MakeVoxelShared<FPlanetGeoGeneratorInstance>(*this, Snapshot, View);
+	return MakeVoxelShared<FPlanetGeoGeneratorInstance>(*this, Snapshot, View, Detail);
 }
 
 FPlanetGeoGeneratorInstance::FPlanetGeoGeneratorInstance(
-	UPlanetGeoGenerator& Owner, TSharedPtr<const FPlanetSnapshot> InSnapshot, const FPlanetGeoDebugView& InView)
+	UPlanetGeoGenerator& Owner, TSharedPtr<const FPlanetSnapshot> InSnapshot, const FPlanetGeoDebugView& InView,
+	const FGeoSurfaceDetail& InDetail)
 	: Super(&Owner)
 	, Snapshot(MoveTemp(InSnapshot))
 	, View(InView)
+	, Detail(InDetail)
 {
 }
 
@@ -60,7 +62,7 @@ v_flt FPlanetGeoGeneratorInstance::GetValueImpl(v_flt X, v_flt Y, v_flt Z, int32
 	if (!Snapshot) { return 1; }
 	const FVector3d P(X, Y, Z);
 	const double LODScale = GeoLODScale(LOD);
-	const double V = double(PlanetShapeEval::Value(*Snapshot, P)) / LODScale;
+	const double V = double(PlanetShapeEval::Value(*Snapshot, Detail, P, LOD)) / LODScale;
 	if (View.Cutaway == EPlanetGeoCutaway::None) { return v_flt(V); }
 	return v_flt(FMath::Max(V, GeoCutDistance(View.Cutaway, P) / (double(Snapshot->DensityScale) * LODScale)));
 }
@@ -75,7 +77,7 @@ FVoxelMaterial FPlanetGeoGeneratorInstance::GetMaterialImpl(v_flt X, v_flt Y, v_
 
 	const double D = Pos.Size();
 	const FVector3f Dir = D > 1e-6 ? FVector3f(Pos / D) : FVector3f::UpVector;
-	const double Surface = PlanetShapeEval::SurfaceRadius(*Snapshot, Dir);
+	const double Surface = PlanetShapeEval::SurfaceRadius(*Snapshot, Detail, Dir, LOD);
 	// 表面遮罩：地表用生物群系色，挖开处用岩性色。带宽随 LOD 放大，粗 LOD 采样点离表面更远。
 	const double Band = MaterialSurfaceBandVoxels + 2.0 * double(1 << FMath::Clamp(LOD, 0, 20));
 	const float Mask = float(FMath::Clamp(1.0 - FMath::Max(Surface - D, 0.0) / Band, 0.0, 1.0));
@@ -117,7 +119,7 @@ TVoxelRange<v_flt> FPlanetGeoGeneratorInstance::GetValueRangeImpl(const FVoxelIn
 {
 	if (!Snapshot) { return TVoxelRange<v_flt>(1); }
 	const FVector3d Lo(Bounds.Min.X, Bounds.Min.Y, Bounds.Min.Z), Hi(Bounds.Max.X, Bounds.Max.Y, Bounds.Max.Z);
-	const FGeoRange R = PlanetShapeEval::ValueRange(*Snapshot, Lo, Hi);
+	const FGeoRange R = PlanetShapeEval::ValueRange(*Snapshot, Lo, Hi, Detail.IsActive() ? double(Detail.Amplitude) : 0.0);
 	// 必须与 GetValueImpl 同比例缩放，否则区间与实际值对不上会被插件判空跳块。
 	const double LODScale = GeoLODScale(LOD);
 	const double VLo = double(R.Lo) / LODScale, VHi = double(R.Hi) / LODScale;

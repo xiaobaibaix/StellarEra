@@ -7,6 +7,29 @@
 #include "GeoProfile.h"
 #include "GeoVolcano.h"
 
+/** 求值期叠加的地表细节噪声（体素单位）。不在快照里：改它只需重建网格，不用重烘、缓存不失效。 */
+struct FGeoSurfaceDetail
+{
+	float Amplitude = 0.f;
+	float Wavelength = 1.f;
+	int32 Octaves = 0;
+	uint64 Seed = 0;
+	bool IsActive() const { return Amplitude > 0.f && Octaves > 0 && Wavelength > 0.f; }
+	static FGeoSurfaceDetail Make(float AmplitudeRatio, float WavelengthRatio, int32 InOctaves, double RadiusVoxels, uint64 RecipeSeed)
+	{
+		FGeoSurfaceDetail D;
+		D.Amplitude = float(double(FMath::Max(AmplitudeRatio, 0.f)) * RadiusVoxels);
+		D.Wavelength = float(FMath::Max(double(WavelengthRatio) * RadiusVoxels, 1.0));
+		D.Octaves = FMath::Clamp(InOctaves, 0, 16);
+		D.Seed = RecipeSeed ^ 0x5EED0DE7A11ull;
+		return D;
+	}
+	bool operator==(const FGeoSurfaceDetail& O) const
+	{
+		return Amplitude == O.Amplitude && Wavelength == O.Wavelength && Octaves == O.Octaves && Seed == O.Seed;
+	}
+};
+
 struct STELLARERACELESTIAL_API FPlanetSnapshot
 {
 	/** 海平面半径（体素），也是 M1 的地表。 */

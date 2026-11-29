@@ -36,6 +36,9 @@ public:
 	void SetSnapshot(TSharedPtr<const FPlanetSnapshot> InSnapshot) { Snapshot = MoveTemp(InSnapshot); }
 	TSharedPtr<const FPlanetSnapshot> GetSnapshot() const { return Snapshot; }
 
+	/** 地表细节噪声；GetInstance 时拷进实例。 */
+	FGeoSurfaceDetail Detail;
+
 	// 必须 VisibleAnywhere：UVoxelGenerator 会把 EditAnywhere 属性当生成器参数枚举，只认少数类型。
 	UPROPERTY(VisibleAnywhere, Category = "Geo")
 	EPlanetGeoDebugColor DebugColor = EPlanetGeoDebugColor::Lithology;
@@ -69,7 +72,7 @@ class FPlanetGeoGeneratorInstance : public TVoxelGeneratorInstanceHelper<FPlanet
 public:
 	using Super = TVoxelGeneratorInstanceHelper<FPlanetGeoGeneratorInstance, UPlanetGeoGenerator>;
 
-	FPlanetGeoGeneratorInstance(UPlanetGeoGenerator& Owner, TSharedPtr<const FPlanetSnapshot> InSnapshot, const FPlanetGeoDebugView& InView);
+	FPlanetGeoGeneratorInstance(UPlanetGeoGenerator& Owner, TSharedPtr<const FPlanetSnapshot> InSnapshot, const FPlanetGeoDebugView& InView, const FGeoSurfaceDetail& InDetail);
 
 	v_flt GetValueImpl(v_flt X, v_flt Y, v_flt Z, int32 LOD, const FVoxelItemStack& Items) const;
 	FVoxelMaterial GetMaterialImpl(v_flt X, v_flt Y, v_flt Z, int32 LOD, const FVoxelItemStack& Items) const;
@@ -80,4 +83,5 @@ public:
 private:
 	const TSharedPtr<const FPlanetSnapshot> Snapshot;
 	const FPlanetGeoDebugView View;
+	const FGeoSurfaceDetail Detail;
 };

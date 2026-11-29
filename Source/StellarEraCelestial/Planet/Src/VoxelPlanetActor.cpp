@@ -875,6 +875,19 @@ void AVoxelPlanetActor::OnGeoBakeFinished(TSharedPtr<const FPlanetSnapshot> InSn
 	RebuildPlanet();
 }
 
+FGeoSurfaceDetail AVoxelPlanetActor::ComputeSurfaceDetail() const
+{
+	const UPlanetRecipe* Recipe = GeoRecipe.Get();
+	if (!Recipe)
+	{
+		return FGeoSurfaceDetail();
+	}
+	// 直接读字段，不走 ToConfig：ComputeParamsHash 拖动时每帧都调，ToConfig 会建撒矿规则。
+	const bool bOn = Recipe->bSurfaceDetail && Recipe->bStage3TerrainEnabled;
+	return FGeoSurfaceDetail::Make(bOn ? Recipe->DetailAmplitudeRatio : 0.f, Recipe->DetailWavelengthRatio,
+		Recipe->DetailOctaves, double(GetScaledRadiusVoxels()), uint64(uint32(Recipe->Seed)));
+}
+
 void AVoxelPlanetActor::RebuildGeoPlanet()
 {
 	// 行星半径（含缩放）是唯一真源：快照按旧半径烘的就作废重烘。
@@ -898,6 +911,7 @@ void AVoxelPlanetActor::RebuildGeoPlanet()
 		GeoGenerator = NewObject<UPlanetGeoGenerator>(this, TEXT("GeoGenerator"));
 	}
 	GeoGenerator->SetSnapshot(GeoSnapshot);
+	GeoGenerator->Detail = ComputeSurfaceDetail();
 	GeoGenerator->DebugColor = EPlanetGeoDebugColor::None;
 	GeoGenerator->Cutaway = EPlanetGeoCutaway::None;
 	GeoGenerator->SurfaceLayer = NAME_None;
@@ -1269,7 +1283,8 @@ float AVoxelPlanetActor::GetSurfaceRadiusCmAtDirection(const FVector& WorldDirec
 		return GetSurfaceRadiusCm();
 	}
 
-	return float(PlanetShapeEval::SurfaceRadius(*GeoSnapshot, FVector3f(Direction))) * VoxelSize;
+	// 带上细节噪声（LOD 0）：射线、落脚点要和网格对齐，否则会悬空或陷进几百米。
+	return float(PlanetShapeEval::SurfaceRadius(*GeoSnapshot, ComputeSurfaceDetail(), FVector3f(Direction), 0)) * VoxelSize;
 }
 
 float AVoxelPlanetActor::GetMinSurfaceRadiusCm() const
@@ -1585,6 +1600,13 @@ uint64 AVoxelPlanetActor::ComputeParamsHash() const
 	Mix(*GeoRecipePath, GeoRecipePath.Len() * sizeof(TCHAR));
 	const uint64 GeoContentHash = GeoSnapshot.IsValid() ? GeoSnapshot->ContentHash : 0;
 	Mix(&GeoContentHash, sizeof(GeoContentHash));
+
+	// 细节噪声不在快照里：改它要重建网格，但不重烘。逐字段混，避开填充字节。
+	const FGeoSurfaceDetail SurfaceDetail = ComputeSurfaceDetail();
+	Mix(&SurfaceDetail.Amplitude, sizeof(SurfaceDetail.Amplitude));
+	Mix(&SurfaceDetail.Wavelength, sizeof(SurfaceDetail.Wavelength));
+	Mix(&SurfaceDetail.Octaves, sizeof(SurfaceDetail.Octaves));
+	Mix(&SurfaceDetail.Seed, sizeof(SurfaceDetail.Seed));
 
 	return Hash;
 }

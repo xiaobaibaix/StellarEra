@@ -96,6 +96,10 @@ struct FPlanetTerrainParams
 	float OldOrogenCoverage = 0.4f;       // 保留多少条主脊：0 没有，1 全部
 	float OldOrogenGapFraction = 0.3f;    // 沿走向断开 / 压成垭口的比例
 	float OldOrogenWidthVariation = 0.5f; // 宽窄收放幅度：0 等宽，1 最窄处只剩三成
+	// 地表细节噪声：不烘进高程场，求值时叠加，补高程贴图一格（约 R·π/2/FaceRes）以下的起伏。
+	float DetailAmplitudeRatio = 5.0e-5f; // 振幅（R=6378 km 时约 320 m）；0 = 关
+	float DetailWavelengthRatio = 1.5e-3f;// 最粗一层波长（约两格高程贴图）
+	int32 DetailOctaves = 8;              // 层数，每层波长减半
 };
 
 struct FPlanetVolcanoParams
@@ -331,6 +335,7 @@ struct FPlanetRecipeConfig
 			T.RidgeWavelengthRatio, T.WarpRatio, T.ErosionStrength, T.TalusAngleDeg, T.TrenchSedimentFill, T.TrenchSlump, T.TrenchWedge, T.SpeedWidthEffect, T.SpeedHeightEffect,
 			T.MidOceanRidgeHeightRatio, T.MidOceanRidgeWidthRatio, T.RiftDepthRatio, T.RiftWidthRatio, T.OldOrogenHeightRatio, T.OldOrogenDensity,
 			T.OldOrogenWidthRatio, T.OldOrogenSpurStrength, T.OldOrogenCoverage, T.OldOrogenGapFraction, T.OldOrogenWidthVariation };
+		// Detail* 不进哈希：它只在求值时叠加，不改烘焙产物，改它不该让缓存失效。
 		for (const float V : Tr) { H = GeoHash::Combine(H, GeoHash::Float(V)); }
 		const FPlanetVolcanoParams& Vp = Volcano;
 		H = GeoHash::Combine(H, uint64(Vp.bArcVolcanoes) | (uint64(Vp.bHotspots) << 1) | (uint64(Vp.bFloodBasalt) << 2)
