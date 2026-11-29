@@ -45,9 +45,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Planet|SunLight", meta = (DisplayName = "BaseLightIntensity", ClampMin = "0.0"))
 	float BaseLightIntensity = 10.0f;
 
-	/** 平方反比的参考距离（厘米）：1e8 cm = 1000 km，即主星到行星的典型距离。 */
+	/** 平方反比的参考距离（厘米），取行星的典型日距 0.1 AU：在此距离受光 = 基础强度 × 相对亮度。
+	 *  别设得远大于实际日距：衰减因子有 100 倍上限，撞上后灯不再随距离变化。 */
 	UPROPERTY(EditAnywhere, Category = "Planet|SunLight", meta = (DisplayName = "SunFalloffReferenceDistance", ClampMin = "1.0"))
-	float SunFalloffReferenceDistance = 1.0e8f;
+	float SunFalloffReferenceDistance = 1.495978707e12f;
 
 	/** 天光补光强度：暗面全靠它填，0 = 关闭。 */
 	UPROPERTY(EditAnywhere, Category = "Planet|SunLight", meta = (DisplayName = "SkyFillIntensity", ClampMin = "0.0"))

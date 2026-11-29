@@ -140,6 +140,9 @@ public:
 	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override final;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override final;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	// Local patch (StellarEra): pooled meshes are parked at the world origin with empty bounds;
+	// without this, editor F-focus on a far-away voxel world frames the origin too (millions of km away).
+	virtual bool GetIgnoreBoundsForEditorFocus() const override;
 	//~ End UPrimitiveComponent Interface.
 
 	FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;	

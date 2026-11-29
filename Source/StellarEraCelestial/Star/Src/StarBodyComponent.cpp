@@ -233,7 +233,13 @@ bool UStarBodyComponent::DriveSunLight(const FVector& PlanetCenter, float BaseIn
 		|| !FMath::IsNearlyEqual(Distance, LastDrivenDistance, 1.0);
 	LastDrivenDistance = Distance;
 
-	if (!bLightChanged && !bDistanceChanged && bSunParametersApplied)
+	// 比的是灯上现值而不是上次的入参：驱动参数（基础强度、衰减参考距离）在细节面板改了，
+	// 方向与距离都没变，不比强度就永远写不进去。
+	const float TargetIntensity = BaseIntensity * CachedRelativeBrightness;
+	const bool bIntensityStale = !FMath::IsNearlyEqual(LightComponent->Intensity, TargetIntensity,
+		FMath::Max(FMath::Abs(TargetIntensity) * 1.0e-4f, UE_SMALL_NUMBER));
+
+	if (!bLightChanged && !bDistanceChanged && !bIntensityStale && bSunParametersApplied)
 	{
 		return false;
 	}

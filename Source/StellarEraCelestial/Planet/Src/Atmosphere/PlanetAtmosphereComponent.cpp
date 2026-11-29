@@ -96,10 +96,8 @@ void UPlanetAtmosphereComponent::OnRegister()
 	// 编辑视图只有一个半径 50cm 的默认球。游戏世界同样走这里，故 BeginPlay 必须幂等。
 	EnsureAtmosphereMaterial();
 
-	if (bAtmosphereEnabled)
-	{
-		RefreshAtmosphereGeometry();
-	}
+	// 关闭时 Refresh 只负责隐藏壳，所以不再用 bAtmosphereEnabled 守卫。
+	RefreshAtmosphereGeometry();
 }
 
 bool UPlanetAtmosphereComponent::EnsureAtmosphereMaterial()
@@ -179,6 +177,8 @@ void UPlanetAtmosphereComponent::RefreshAtmosphereGeometry()
 	if (!bAtmosphereEnabled)
 	{
 		// 关掉是显式选择不是失败，不报。清掉"已应用"：重新勾上时必须重算。
+		// 必须在这里隐藏：参数桥直接写 bool 再调本函数，编辑视口不实时就没有 Tick 来补。
+		SetVisibility(false);
 		bGeometryApplied = false;
 		return;
 	}

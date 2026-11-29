@@ -27,6 +27,10 @@ namespace
 
 	/** 粗 LOD 的材质采样点在 2^LOD 体素网格上，可能离表面一整格；门限要跟着放宽。 */
 	double GeoNearBand(int32 LOD) { return 16.0 + 2.0 * double(1 << FMath::Clamp(LOD, 0, 20)); }
+
+	/** 密度按采样步长 2^LOD 缩放：FVoxelValue 截在 ±1，不缩放时粗 LOD 采样点全是 ±1，
+	 *  Marching Cubes 顶点只能落在格边中点，远看地表成阶梯条纹。正数缩放不改符号，LOD 0 不变。 */
+	double GeoLODScale(int32 LOD) { return FMath::Pow(2.0, double(FMath::Clamp(LOD, 0, 30))); }
 }
 
 TVoxelSharedRef<FVoxelGeneratorInstance> UPlanetGeoGenerator::GetInstance()
@@ -55,9 +59,10 @@ v_flt FPlanetGeoGeneratorInstance::GetValueImpl(v_flt X, v_flt Y, v_flt Z, int32
 {
 	if (!Snapshot) { return 1; }
 	const FVector3d P(X, Y, Z);
-	const float V = PlanetShapeEval::Value(*Snapshot, P);
+	const double LODScale = GeoLODScale(LOD);
+	const double V = double(PlanetShapeEval::Value(*Snapshot, P)) / LODScale;
 	if (View.Cutaway == EPlanetGeoCutaway::None) { return v_flt(V); }
-	return v_flt(FMath::Max(double(V), GeoCutDistance(View.Cutaway, P) / double(Snapshot->DensityScale)));
+	return v_flt(FMath::Max(V, GeoCutDistance(View.Cutaway, P) / (double(Snapshot->DensityScale) * LODScale)));
 }
 
 FVoxelMaterial FPlanetGeoGeneratorInstance::GetMaterialImpl(v_flt X, v_flt Y, v_flt Z, int32 LOD, const FVoxelItemStack& Items) const
@@ -113,12 +118,15 @@ TVoxelRange<v_flt> FPlanetGeoGeneratorInstance::GetValueRangeImpl(const FVoxelIn
 	if (!Snapshot) { return TVoxelRange<v_flt>(1); }
 	const FVector3d Lo(Bounds.Min.X, Bounds.Min.Y, Bounds.Min.Z), Hi(Bounds.Max.X, Bounds.Max.Y, Bounds.Max.Z);
 	const FGeoRange R = PlanetShapeEval::ValueRange(*Snapshot, Lo, Hi);
-	if (View.Cutaway == EPlanetGeoCutaway::None) { return TVoxelRange<v_flt>(v_flt(R.Lo), v_flt(R.Hi)); }
+	// 必须与 GetValueImpl 同比例缩放，否则区间与实际值对不上会被插件判空跳块。
+	const double LODScale = GeoLODScale(LOD);
+	const double VLo = double(R.Lo) / LODScale, VHi = double(R.Hi) / LODScale;
+	if (View.Cutaway == EPlanetGeoCutaway::None) { return TVoxelRange<v_flt>(v_flt(VLo), v_flt(VHi)); }
 	// max(V, C) 的区间 = [max(V.lo, C.lo), max(V.hi, C.hi)]；min(X, −Y) 的区间同理逐端取 min。
 	double CLo = Lo.X, CHi = Hi.X;
 	if (View.Cutaway == EPlanetGeoCutaway::Quarter) { CLo = FMath::Min(Lo.X, -Hi.Y); CHi = FMath::Min(Hi.X, -Lo.Y); }
-	const double Scale = double(Snapshot->DensityScale);
-	return TVoxelRange<v_flt>(v_flt(FMath::Max(double(R.Lo), CLo / Scale)), v_flt(FMath::Max(double(R.Hi), CHi / Scale)));
+	const double Scale = double(Snapshot->DensityScale) * LODScale;
+	return TVoxelRange<v_flt>(v_flt(FMath::Max(VLo, CLo / Scale)), v_flt(FMath::Max(VHi, CHi / Scale)));
 }
 
 FVector FPlanetGeoGeneratorInstance::GetUpVector(v_flt X, v_flt Y, v_flt Z) const

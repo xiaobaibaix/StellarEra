@@ -535,6 +535,12 @@ FBoxSphereBounds UVoxelProceduralMeshComponent::CalcBounds(const FTransform& Loc
 	return FBoxSphereBounds(LocalBounds.TransformBy(LocalToWorld));
 }
 
+bool UVoxelProceduralMeshComponent::GetIgnoreBoundsForEditorFocus() const
+{
+	// Local patch (StellarEra): no sections => LocalBounds is the zero-size fallback from UpdateLocalBounds.
+	return LocalBounds.SphereRadius <= 0.f || Super::GetIgnoreBoundsForEditorFocus();
+}
+
 void UVoxelProceduralMeshComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	UPrimitiveComponent::OnComponentDestroyed(bDestroyingHierarchy);

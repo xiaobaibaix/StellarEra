@@ -249,6 +249,16 @@ FORCEINLINE void FVoxelQueuedThreadPool::FQueuedWorkInfo::RecomputePriority(doub
 	NextPriorityUpdateTime = Time + Work->PriorityDuration;
 }
 
+// Local patch (StellarEra): TArray heap with this predicate keeps the highest priority at HeapTop.
+struct FVoxelQueuedWorkHigherPriority
+{
+	template<typename T>
+	FORCEINLINE bool operator()(const T& A, const T& B) const
+	{
+		return A.GetPriority() > B.GetPriority();
+	}
+};
+
 void FVoxelQueuedThreadPool::AddQueuedWork(IVoxelQueuedWork* InQueuedWork, uint32 PriorityCategory, int32 PriorityOffset)
 {
 	VOXEL_FUNCTION_COUNTER();
@@ -266,6 +276,8 @@ void FVoxelQueuedThreadPool::AddQueuedWork(IVoxelQueuedWork* InQueuedWork, uint3
 	{
 		VOXEL_SCOPE_COUNTER("Compute Priority");
 		WorkInfo = FQueuedWorkInfo(InQueuedWork, PriorityCategory, PriorityOffset);
+		// Local patch (StellarEra): compute outside the lock so the heap can be ordered on insert.
+		WorkInfo.RecomputePriority(FPlatformTime::Seconds());
 	}
 
 	{
@@ -276,12 +288,14 @@ void FVoxelQueuedThreadPool::AddQueuedWork(IVoxelQueuedWork* InQueuedWork, uint3
 		VOXEL_SCOPE_COUNTER("Add Work");
 		if (Settings.bConstantPriorities)
 		{
-			WorkInfo.RecomputePriority(FPlatformTime::Seconds());
 			StaticQueuedWorks.push(WorkInfo);
 		}
 		else
 		{
-			QueuedWorks.Add(WorkInfo);
+			NextPriorityRefreshTime = QueuedWorks.Num() == 0
+				? WorkInfo.NextPriorityUpdateTime
+				: FMath::Min(NextPriorityRefreshTime, WorkInfo.NextPriorityUpdateTime);
+			QueuedWorks.HeapPush(WorkInfo, FVoxelQueuedWorkHigherPriority());
 		}
 	}
 
@@ -315,31 +329,42 @@ void FVoxelQueuedThreadPool::AddQueuedWorks(const TArray<IVoxelQueuedWork*>& InQ
 		return;
 	}
 
+	// Local patch (StellarEra): priorities computed outside the lock; workers only wait for Append + Heapify.
+	TArray<FQueuedWorkInfo> NewWorkInfos;
+	double MinNextUpdateTime = MAX_dbl;
+	{
+		VOXEL_SCOPE_COUNTER("Compute Priorities");
+		const double Time = FPlatformTime::Seconds();
+		NewWorkInfos.Reserve(InQueuedWorks.Num());
+		for (auto* InQueuedWork : InQueuedWorks)
+		{
+			FQueuedWorkInfo& WorkInfo = NewWorkInfos.Emplace_GetRef(InQueuedWork, PriorityCategory, PriorityOffset);
+			WorkInfo.RecomputePriority(Time);
+			MinNextUpdateTime = FMath::Min(MinNextUpdateTime, WorkInfo.NextPriorityUpdateTime);
+		}
+	}
+
 	{
 		VOXEL_SCOPE_COUNTER("Lock");
 		Section.Lock();
 	}
 
 	{
-		if (!Settings.bConstantPriorities)
-		{
-			VOXEL_SCOPE_COUNTER("Reserve");
-			QueuedWorks.Reserve(QueuedWorks.Num() + InQueuedWorks.Num());
-		}
 		VOXEL_SCOPE_COUNTER("Add Works");
-		for (auto* InQueuedWork : InQueuedWorks)
+		if (Settings.bConstantPriorities)
 		{
-			FQueuedWorkInfo WorkInfo(InQueuedWork, PriorityCategory, PriorityOffset);
-
-			if (Settings.bConstantPriorities)
+			for (const FQueuedWorkInfo& WorkInfo : NewWorkInfos)
 			{
-				WorkInfo.RecomputePriority(FPlatformTime::Seconds());
 				StaticQueuedWorks.push(WorkInfo);
 			}
-			else
-			{
-				QueuedWorks.Add(WorkInfo);
-			}
+		}
+		else if (NewWorkInfos.Num() > 0)
+		{
+			NextPriorityRefreshTime = QueuedWorks.Num() == 0
+				? MinNextUpdateTime
+				: FMath::Min(NextPriorityRefreshTime, MinNextUpdateTime);
+			QueuedWorks.Append(MoveTemp(NewWorkInfos));
+			QueuedWorks.Heapify(FVoxelQueuedWorkHigherPriority());
 		}
 	}
 
@@ -371,33 +396,34 @@ IVoxelQueuedWork* FVoxelQueuedThreadPool::ReturnToPoolOrGetNextJob(FVoxelQueuedT
 		check(!Settings.bConstantPriorities);
 		check(!TimeToDie);
 
-		VOXEL_ASYNC_SCOPE_COUNTER("Voxel Thread Pool Recompute Priorities");
-
-		// Find best work. We recompute every priorities as the priorities can change (eg, the camera might have moved)
-		int32 BestIndex = -1;
-		uint64 BestPriority = 0;
-		int32 NumRecomputed = 0;
+		// Local patch (StellarEra): the original rescanned the whole queue on every pop (O(N) under the lock,
+		// one GetPriority per task). Now priorities are refreshed in one pass once the earliest one expires
+		// (~every PriorityDuration), then popped from the heap in O(log N).
 		const double Time = FPlatformTime::Seconds();
-		for (int32 Index = 0; Index < QueuedWorks.Num(); Index++)
+		if (NextPriorityRefreshTime < Time)
 		{
-			auto& WorkInfo = QueuedWorks.GetData()[Index];
-			if (WorkInfo.NextPriorityUpdateTime < Time)
+			VOXEL_ASYNC_SCOPE_COUNTER("Voxel Thread Pool Recompute Priorities");
+
+			int32 NumRecomputed = 0;
+			double MinNextUpdateTime = MAX_dbl;
+			for (FQueuedWorkInfo& WorkInfo : QueuedWorks)
 			{
-				NumRecomputed++;
-				WorkInfo.RecomputePriority(Time);
+				if (WorkInfo.NextPriorityUpdateTime < Time)
+				{
+					NumRecomputed++;
+					WorkInfo.RecomputePriority(Time);
+				}
+				MinNextUpdateTime = FMath::Min(MinNextUpdateTime, WorkInfo.NextPriorityUpdateTime);
 			}
-			const uint64 Priority = WorkInfo.GetPriority();
-			if (Priority >= BestPriority)
-			{
-				BestPriority = Priority;
-				BestIndex = Index;
-			}
+			NextPriorityRefreshTime = MinNextUpdateTime;
+			QueuedWorks.Heapify(FVoxelQueuedWorkHigherPriority());
+
+			INC_DWORD_STAT_BY(STAT_RecomputedVoxelTasksPriorities, NumRecomputed);
 		}
 
-		INC_DWORD_STAT_BY(STAT_RecomputedVoxelTasksPriorities, NumRecomputed);
-
-		auto* Work = QueuedWorks[BestIndex].Work;
-		QueuedWorks.RemoveAtSwap(BestIndex);
+		FQueuedWorkInfo Best;
+		QueuedWorks.HeapPop(Best, FVoxelQueuedWorkHigherPriority(), EAllowShrinking::No);
+		auto* Work = Best.Work;
 		check(Work);
 		return Work;
 	}

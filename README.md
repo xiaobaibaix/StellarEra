@@ -85,6 +85,6 @@ docs/superpowers/       设计规格（specs/）与实施计划（plans/）
 - 架构权威文档：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - 术语表：[`docs/GLOSSARY.md`](docs/GLOSSARY.md)
 - 开发规范：[`docs/DEV_RULES.md`](docs/DEV_RULES.md)
-- 历史踩坑与项目记忆：`docs/memory/`
+- 历史踩坑与项目记忆：`.claude/rules/memory/`
 - 设计规格：`docs/superpowers/specs/`
 - 实施计划：`docs/superpowers/plans/`

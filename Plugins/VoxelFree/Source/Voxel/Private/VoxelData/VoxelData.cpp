@@ -439,6 +439,12 @@ void FVoxelData::Get(TVoxelQueryZone<T>& GlobalQueryZone, int32 LOD) const
 template VOXEL_API void FVoxelData::Get<FVoxelValue   >(TVoxelQueryZone<FVoxelValue   >&, int32) const;
 template VOXEL_API void FVoxelData::Get<FVoxelMaterial>(TVoxelQueryZone<FVoxelMaterial>&, int32) const;
 
+// Local patch: dllexport emits GetValue/SetValue in UHT-only unity blobs that never include VoxelData.inl.
+template VOXEL_API FVoxelValue    FVoxelData::Get<FVoxelValue   >(int32, int32, int32, int32) const;
+template VOXEL_API FVoxelMaterial FVoxelData::Get<FVoxelMaterial>(int32, int32, int32, int32) const;
+template VOXEL_API void FVoxelData::Set<FVoxelValue   >(int32, int32, int32, const FVoxelValue&);
+template VOXEL_API void FVoxelData::Set<FVoxelMaterial>(int32, int32, int32, const FVoxelMaterial&);
+
 TVoxelRange<FVoxelValue> FVoxelData::GetValueRange(const FVoxelIntBox& InBounds, int32 LOD) const
 {
 	VOXEL_ASYNC_FUNCTION_COUNTER();

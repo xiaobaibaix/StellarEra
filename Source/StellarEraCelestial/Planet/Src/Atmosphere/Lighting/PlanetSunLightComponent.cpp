@@ -203,6 +203,11 @@ void UPlanetSunLightComponent::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	{
 		RebuildSunLights();
 	}
+	else
+	{
+		// 强度、衰减等参数改了要当场推一次：编辑视口不实时就没有 Tick 来补。
+		RefreshLightingNow();
+	}
 }
 #endif
 

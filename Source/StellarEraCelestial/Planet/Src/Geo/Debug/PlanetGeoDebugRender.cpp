@@ -171,6 +171,37 @@ UTextureCube* PlanetGeoDebugRender::BakeCube(const FPlanetSnapshot& S, const FGe
 	if (!Dest) { Mip.BulkData.Unlock(); return nullptr; }
 	FMemory::Memcpy(Dest, All.GetData(), All.Num() * sizeof(FColor));
 	Mip.BulkData.Unlock();
+
+	// CreateTransient 只分配第 0 级：没有 mip 时轨道上斜看地平线严重走样，夕阳角度成片条纹。
+	// 每面 2×2 盒式下采样补齐整条 mip 链。
+	TArray<FColor> Prev = MoveTemp(All);
+	for (int32 PrevRes = Resolution; PrevRes > 1; PrevRes /= 2)
+	{
+		const int32 R = PrevRes / 2;
+		TArray<FColor> Cur;
+		Cur.SetNumUninitialized(6 * R * R);
+		for (int32 Face = 0; Face < 6; ++Face)
+		for (int32 Y = 0; Y < R; ++Y)
+		for (int32 X = 0; X < R; ++X)
+		{
+			const FColor* Src = Prev.GetData() + Face * PrevRes * PrevRes;
+			const FColor& A = Src[(2 * Y) * PrevRes + 2 * X];
+			const FColor& B = Src[(2 * Y) * PrevRes + 2 * X + 1];
+			const FColor& C = Src[(2 * Y + 1) * PrevRes + 2 * X];
+			const FColor& D = Src[(2 * Y + 1) * PrevRes + 2 * X + 1];
+			Cur[(Face * R + Y) * R + X] = FColor(
+				uint8((A.R + B.R + C.R + D.R + 2) / 4), uint8((A.G + B.G + C.G + D.G + 2) / 4),
+				uint8((A.B + B.B + C.B + D.B + 2) / 4), 255);
+		}
+		FTexture2DMipMap* NewMip = new FTexture2DMipMap(R, R, 1);
+		Texture->GetPlatformData()->Mips.Add(NewMip);
+		NewMip->BulkData.Lock(LOCK_READ_WRITE);
+		void* MipDest = NewMip->BulkData.Realloc(int64(Cur.Num()) * sizeof(FColor));
+		FMemory::Memcpy(MipDest, Cur.GetData(), Cur.Num() * sizeof(FColor));
+		NewMip->BulkData.Unlock();
+		Prev = MoveTemp(Cur);
+	}
+	Texture->NeverStream = true;
 	Texture->UpdateResource();
 	return Texture;
 }

@@ -110,7 +110,11 @@ private:
 			return GetPriority() < Other.GetPriority();
 		}
 	};
+	// Local patch (StellarEra): with dynamic priorities QueuedWorks is a max-heap. Workers pop in O(log N)
+	// instead of scanning every queued work under the lock (starved the game thread with ~6000 tasks).
+	// NextPriorityRefreshTime = earliest NextPriorityUpdateTime in the heap; expired ones are recomputed then Heapify.
 	TArray<FQueuedWorkInfo> QueuedWorks;
+	double NextPriorityRefreshTime = 0;
 	std::priority_queue<FQueuedWorkInfo> StaticQueuedWorks;
 	
 	FThreadSafeBool TimeToDie = false;

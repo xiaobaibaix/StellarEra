@@ -422,5 +422,5 @@ python Tools/check_architecture.py --tree
 | `CLAUDE.md` | 给 AI 助手看的模块结构与硬规则 |
 | `docs/BUILD_NOTES.md` | 本机构建坑（pdb 写入失败、UBA） |
 | `docs/DEV_RULES.md` | 编码与工作规范 |
-| `docs/memory/` | 历史踩坑与项目记忆（构建工具链 / 引擎坑 / 项目状态） |
+| `.claude/rules/memory/` | 历史踩坑与项目记忆（构建工具链 / 引擎坑 / 项目状态） |
 | `docs/superpowers/specs/` | 功能设计规格 |
