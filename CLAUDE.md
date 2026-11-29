@@ -143,6 +143,8 @@ CDO 里挂 `UStarMapRigComponent` + `UStarMapInputComponent`，`CalcCamera` 转�
   - World Partition / Landscape / HLOD / 流送 → `unreal-world-builder`
   - 材质 / Niagara / PCG → `unreal-technical-artist`
   - 网络复制 / 多人 → `unreal-multiplayer-architect`
+- 查找/理解代码（符号定位、调用链、影响面）→ 先用 CodeGraph 的 `codegraph_explore`，再退回 grep/读文件。
+  仅当仓库根有 `.codegraph/`（本地索引，不入库）且 MCP 已装时适用；没装就跳过，别替用户装。
 
 用户明确指定技能或 Agent 时，以用户指定为准。任务完成后说明实际用了哪个技能/Agent。
 
