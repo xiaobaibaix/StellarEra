@@ -29,6 +29,7 @@ public:
 	//~ Begin UChildActorComponent Interface
 	virtual void CreateChildActor(TFunction<void(AActor*)> CustomizerFunc = nullptr) override;
 #if WITH_EDITOR
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UChildActorComponent Interface

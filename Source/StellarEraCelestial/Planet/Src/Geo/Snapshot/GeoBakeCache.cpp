@@ -85,6 +85,19 @@ TSharedPtr<const FPlanetSnapshot> GeoBakeCache::Load(const FString& PackagePath,
 	return Snapshot;
 }
 
+TSharedPtr<const FPlanetSnapshot> GeoBakeCache::LoadStale(const FString& PackagePath, int32 RadiusVoxels)
+{
+	UGeoBakeCache* Cache = LoadObject<UGeoBakeCache>(nullptr,
+		*FString::Printf(TEXT("%s.%s"), *PackagePath, *AssetNameOf(PackagePath)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Cache || Cache->FormatVersion != GeoBakeCacheFormat::Version || Cache->RadiusVoxels != RadiusVoxels)
+	{
+		return nullptr;
+	}
+	TSharedPtr<FPlanetSnapshot> Snapshot = DeserializePlanetSnapshot(Cache->Blob);
+	UE_LOG(LogTemp, Display, TEXT("[烘焙缓存] %s 配置已变，先用旧结果显示（点「立即烘焙」更新）"), *PackagePath);
+	return Snapshot;
+}
+
 void GeoBakeCache::Store(const FString& PackagePath, const FPlanetSnapshot& Snapshot, int64 ConfigHash, int32 RadiusVoxels)
 {
 	const FString AssetName = AssetNameOf(PackagePath);

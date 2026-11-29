@@ -342,6 +342,8 @@ private:
 	/** 本次快照来自缓存：命中后不再回写，避免每次启动都把缓存重新标脏。 */
 	bool bSnapshotFromCache = false;
 	bool bForceRebake = false;
+	/** 用户按了烘焙按钮：编辑器世界里只有它为真时缓存未命中才真烘焙，改参数只读缓存。 */
+	bool bManualBakeRequested = false;
 	/** 按高程图层烘地表底图并切换材质；返回材质是否换了（换了要 ApplyNewMaterials）。 */
 	bool ApplyGeoDebugOverlay();
 	FName OverlayBakedLayer;

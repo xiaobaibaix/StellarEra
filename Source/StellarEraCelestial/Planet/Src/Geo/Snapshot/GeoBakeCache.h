@@ -41,6 +41,9 @@ namespace GeoBakeCache
 	/** 版本、配置哈希、半径全等才命中；命中返回快照，否则 nullptr。 */
 	STELLARERACELESTIAL_API TSharedPtr<const FPlanetSnapshot> Load(const FString& PackagePath, int64 ConfigHash, int32 RadiusVoxels);
 
+	/** 只校验版本与半径、不管配置哈希：参数改了还没重烘时拿它顶着显示旧地形。 */
+	STELLARERACELESTIAL_API TSharedPtr<const FPlanetSnapshot> LoadStale(const FString& PackagePath, int32 RadiusVoxels);
+
 	/** 写进缓存资产并标脏（不立即落盘）。 */
 	STELLARERACELESTIAL_API void Store(const FString& PackagePath, const FPlanetSnapshot& Snapshot, int64 ConfigHash, int32 RadiusVoxels);
 

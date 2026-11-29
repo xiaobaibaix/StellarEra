@@ -99,26 +99,28 @@ void UPlanetBodyChildComponent::CreateChildActor(TFunction<void(AActor*)> Custom
 }
 
 #if WITH_EDITOR
+void UPlanetBodyChildComponent::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	// 改桥参数不走 UActorComponent 的重注册：那条路会 RerunConstructionScripts，
+	// 销毁并重建子行星，新体素世界从空网格重新生成 → 画面闪一下。桥自己会推参数。
+	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UPlanetBodyChildComponent, Bridge))
+	{
+		UObject::PreEditChange(PropertyAboutToChange);
+		return;
+	}
+	Super::PreEditChange(PropertyAboutToChange);
+}
+
 void UPlanetBodyChildComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	// 比成员名：细节面板改桥里的字段时 GetPropertyName 是叶子（如 bAtmosphereEnabled）。
-	const bool bBridgeChanged =
-		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPlanetBodyChildComponent, Bridge);
-	AActor* const OwnerActor = GetOwner();
-	const FName ComponentName = GetFName();
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPlanetBodyChildComponent, Bridge))
+	{
+		UObject::PostEditChangeProperty(PropertyChangedEvent);
+		ApplyBridgeToChild();
+		return;
+	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	// Super 会重跑构造脚本、可能替换本组件，所以按名字找重建后的组件；当场写一次给即时反馈，
-	// 下一帧再写一次兜住随后被套回的旧实例数据。
-	if (bBridgeChanged && IsValid(OwnerActor))
-	{
-		if (UPlanetBodyChildComponent* Component = PlanetBodyChildPrivate::FindByName(OwnerActor, ComponentName))
-		{
-			Component->ApplyBridgeToChild();
-		}
-		PlanetBodyChildPrivate::ApplyBridgeNextTick(OwnerActor, ComponentName);
-	}
 }
 #endif
 

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ChildActorParamBridge.h"
+#include "GeoBakeCache.h"
 #include "PlanetParamBridge.generated.h"
 
 class UPlanetRecipe;
@@ -24,6 +25,10 @@ public:
 	float VoxelSize = 100.f;
 
 	// ── Geo ──
+	/** 占位属性：画成「立即烘焙」按钮，点了才烘焙子行星（改参数只读缓存）。 */
+	UPROPERTY(EditAnywhere, Transient, Category = "Planet|Geo", meta = (DisplayName = "立即烘焙"))
+	FGeoBakeNowAction BakeNowAction;
+
 	UPROPERTY(EditAnywhere, Category = "Planet|Geo", meta = (DisplayName = "GeoRecipe"))
 	TObjectPtr<UPlanetRecipe> GeoRecipe;
 

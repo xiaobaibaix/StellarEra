@@ -751,9 +751,10 @@ FGeoBakeFinishedEvent AVoxelPlanetActor::GeoBakeFinished;
 void AVoxelPlanetActor::BakeNow()
 {
 	// 强制重烘：丢掉内存快照，让 RebuildGeoPlanet 走 StartGeoBake。
+	// 不清旧快照：烘焙要几分钟，期间照常显示旧地形，完成回调里再换。
 	bForceRebake = true;
+	bManualBakeRequested = true;
 	bGeoBakeFailed = false;
-	GeoSnapshot.Reset();
 	StartGeoBake();
 }
 
@@ -762,10 +763,11 @@ void AVoxelPlanetActor::StartGeoBake()
 	const UPlanetRecipe* Recipe = GeoRecipe.Get();
 	if (bGeoBakeInFlight || !Recipe)
 	{
+		bManualBakeRequested = false;
 		return;
 	}
-	bGeoBakeInFlight = true;
-	GeoBakeStarted.Broadcast(this);
+	const bool bManual = bManualBakeRequested;
+	bManualBakeRequested = false;
 
 	// ToConfig 是唯一一次碰 UObject：烘焙线程只拿 POD。
 	FPlanetRecipeConfig Config = Recipe->ToConfig(double(GetScaledRadiusVoxels()));
@@ -791,7 +793,28 @@ void AVoxelPlanetActor::StartGeoBake()
 		}
 	}
 	bForceRebake = false;
+
+	// 编辑器关卡里改任何参数都会重建子行星；缓存不中就整颗重烘（几分钟），所以只认按钮。
+	// PIE / 游戏世界照旧自动烘：否则没有缓存时进游戏是一颗空星。
+	if (!bManual && GetWorld() && GetWorld()->WorldType == EWorldType::Editor)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("AVoxelPlanetActor %s: 烘焙缓存未命中，参数变化后需点「立即烘焙」才会重新烘焙"), *GetName());
+		// 改桥参数会重建子 Actor，新实例内存里没有快照；拿旧缓存顶着，地形不消失。
+		const FString StalePath = CacheKey.IsEmpty()
+			? GeoBakeCache::PackagePathFor(*this)
+			: GeoBakeCache::PackagePathFor(*this, CacheKey);
+		if (TSharedPtr<const FPlanetSnapshot> Stale =
+			GeoBakeCache::LoadStale(StalePath, FMath::RoundToInt(GetScaledRadiusVoxels())))
+		{
+			GeoSnapshot = Stale;
+			LastParamsHash = 0;
+			RebuildPlanet();
+		}
+		return;
+	}
 #endif
+	bGeoBakeInFlight = true;
+	GeoBakeStarted.Broadcast(this);
 	TWeakObjectPtr<AVoxelPlanetActor> WeakThis(this);
 	Async(EAsyncExecution::ThreadPool, [WeakThis, Config]()
 	{
@@ -964,9 +987,12 @@ void AVoxelPlanetActor::InvalidateAndRebuild()
 	{
 		GeoSnapshot.Reset();
 		bGeoBakeFailed = false;
+		// 唯一调用方是「重建行星」按钮，属于用户主动请求。
+		bManualBakeRequested = true;
 	}
 
 	RebuildPlanet();
+	bManualBakeRequested = false;
 }
 
 void AVoxelPlanetActor::NotifyVoxelEdited()
