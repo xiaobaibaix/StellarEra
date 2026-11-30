@@ -37,9 +37,12 @@ namespace PlanetGeoDebugRender
 
 	/** 立方体贴图，Outer 是瞬态包：挂到体素材质上的贴图 Outer 不能是行星（会让切图泄漏崩溃）。
 	 *  材质按世界方向采样，而快照的场是行星局部坐标：Actor 有旋转时必须传 WorldToField，
-	 *  否则配色相对地形整体转一个角度（细节面板里转过行星就会出现「盆地里是陆地色」）。 */
+	 *  否则配色相对地形整体转一个角度（细节面板里转过行星就会出现「盆地里是陆地色」）。
+	 *  bElevationAlpha：Alpha 写高程（0 = 海，1..255 = 海平面到最高峰），地表贴图材质据此分海陆、分高度带，
+	 *  不读网格半径（网格与高程场有几十公里的系统偏差，且随 LOD 变）。
+	 *  bElevationAlpha 时颜色改用绝对高程色带（`FromElevationMeters`），VoxelSizeCm 用于体素→米换算。 */
 	STELLARERACELESTIAL_API UTextureCube* BakeCube(const FPlanetSnapshot& S, const FGeoDebugLayer& Layer, int32 Resolution,
-		const FQuat& WorldToField = FQuat::Identity);
+		const FQuat& WorldToField = FQuat::Identity, bool bElevationAlpha = false, float VoxelSizeCm = 50.f);
 
 	/** 每个图层写 Stage<阶段>_<Id>_map.png、_section.png、_view3d.png（默认 3D 视角，外表面看高程），返回写成功的文件数。 */
 	STELLARERACELESTIAL_API int32 ExportAll(const FPlanetSnapshot& S, const TArray<FGeoDebugLayer>& Layers,

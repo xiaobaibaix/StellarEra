@@ -1,6 +1,7 @@
-#include "PlanetParamBridge.h"
+﻿#include "PlanetParamBridge.h"
 
 #include "PlanetAtmosphereComponent.h"
+
 #include "PlanetSkyLightComponent.h"
 #include "VoxelComponents/VoxelInvokerComponent.h"
 #include "VoxelPlanetActor.h"
@@ -23,6 +24,8 @@ void UPlanetParamBridge::ApplyToChild(AActor* Child)
 	Planet->GeoRecipe = GeoRecipe;
 	Planet->CacheKey = CacheKey;
 	Planet->MaxLOD = MaxLOD;
+	Planet->SurfaceMaterial = SurfaceMaterial;
+	Planet->RefreshSurfaceStyle();
 
 	if (Planet->LODInvoker)
 	{
@@ -86,6 +89,7 @@ void UPlanetParamBridge::PullFromChild(AActor* Child)
 	GeoRecipe = Planet->GeoRecipe;
 	CacheKey = Planet->CacheKey;
 	MaxLOD = Planet->MaxLOD;
+	SurfaceMaterial = Planet->SurfaceMaterial;
 	if (Planet->LODInvoker)
 	{
 		InvokerLODToSet = Planet->LODInvoker->LODToSet;

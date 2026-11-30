@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "ChildActorParamBridge.h"
@@ -6,6 +6,7 @@
 #include "PlanetParamBridge.generated.h"
 
 class UPlanetRecipe;
+class UMaterialInterface;
 
 /**
  * 体素行星的参数桥：形状 / 地质 / 渲染 / 大气 / 云 / 天光。
@@ -34,6 +35,11 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Planet|Geo", meta = (DisplayName = "CacheKey"))
 	FString CacheKey;
+
+	// ── Surface ──
+	/** 地表风格 = M_PlanetSurface 的材质实例；空 = MI_PlanetSurface_Earth。 */
+	UPROPERTY(EditAnywhere, Category = "Planet|Surface", meta = (DisplayName = "SurfaceMaterial"))
+	TObjectPtr<UMaterialInterface> SurfaceMaterial;
 
 	// ── Render ──
 	UPROPERTY(EditAnywhere, Category = "Planet|Render", meta = (DisplayName = "MaxLOD", ClampMin = "0", ClampMax = "26"))

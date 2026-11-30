@@ -20,6 +20,7 @@ class UPlanetSkyLightComponent;
 class UPlanetSunLightComponent;
 class UPlanetGeoGenerator;
 class UPlanetRecipe;
+class UMaterialInterface;
 struct FPlanetSnapshot;
 class UVoxelSimpleInvokerComponent;
 class UTextureCube;
@@ -163,6 +164,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Geo", meta = (DisplayName = "CacheKey"))
 	FString CacheKey;
 
+	/** 地表风格 = M_PlanetSurface 的材质实例；空 = MI_PlanetSurface_Earth。代码只写「0 Runtime」组参数。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Surface", meta = (DisplayName = "SurfaceMaterial"))
+	TObjectPtr<UMaterialInterface> SurfaceMaterial;
+
+	/** 把运行时参数（高程立方图、半径）重新写进地表 MID；不重建世界。 */
+	UFUNCTION(BlueprintCallable, Category = "Planet|Surface")
+	void RefreshSurfaceStyle();
+
 	UFUNCTION(BlueprintPure, Category = "Planet|Geo")
 	bool IsGeoMode() const { return GeoRecipe != nullptr; }
 
@@ -284,10 +293,10 @@ public:
 	static UTexture2D* CreatePaletteTexture(const TArray<FColor>& Pixels);
 
 	/**
-	 * MID 的父材质：M_GeoPlanet 存在就用它（解地质通道），否则用 Fallback。
+	 * MID 的父材质：SurfaceMaterial → MI_PlanetSurface_Earth → M_GeoPlanet → Fallback。
 	 * **建 MID 时才查**：构造函数里 FObjectFinder 缺失资产会打 CDO Error，且缓存住就再也不看新资产。
 	 */
-	static UMaterialInterface* ChooseBiomeParentMaterial(UMaterialInterface* Fallback);
+	UMaterialInterface* ChooseBiomeParentMaterial(UMaterialInterface* Fallback) const;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/** 生产路径只有烘焙回调能写快照；测试装一颗带矿的星需要这条口子。 */
@@ -355,8 +364,9 @@ private:
 	/** 上次建 LUT 用的矿物表哈希；变了才重建纹理。非 UPROPERTY：瞬态缓存不落盘。 */
 	uint64 GeoPaletteHash = 0;
 
-	/** PreSave 把 VoxelMaterial 换回 BaseVoxelMaterial 了，PostSaveRoot 负责换回来。 */
+	/** PreSave 把 VoxelMaterial 换回 BaseVoxelMaterial 了，PostSaveRoot 或下一帧负责换回来。 */
 	bool bRestoreVoxelMaterialAfterSave = false;
+	void RestoreVoxelMaterialAfterSave();
 
 	/** 上次 RebuildPlanet 构建世界所用的哈希。哈希不变则跳过重建。 */
 	uint64 LastParamsHash = 0;
