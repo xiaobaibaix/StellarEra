@@ -1,4 +1,4 @@
-#include "PlanetBodyChildComponent.h"
+﻿#include "PlanetBodyChildComponent.h"
 
 #include "PlanetParamBridge.h"
 #include "VoxelPlanetActor.h"
@@ -8,6 +8,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "TimerManager.h"
+#include "UObject/UObjectIterator.h"
 
 namespace PlanetBodyChildPrivate
 {
@@ -47,6 +48,18 @@ namespace PlanetBodyChildPrivate
 			}
 		});
 	}
+
+	// 编辑视口不一定 tick：恒星就位后让世界里所有行星的太阳灯立刻重算，否则方向光停在初始朝向。
+	void RefreshAllSunLights(const UWorld* World)
+	{
+		for (TObjectIterator<UPlanetSunLightComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->RefreshLightingNow();
+			}
+		}
+	}
 }
 #endif
 
@@ -54,8 +67,34 @@ UPlanetBodyChildComponent::UPlanetBodyChildComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	// 默认行星桥；挂恒星代理时把 Bridge 换成 UStarParamBridge。
+	// 桥只能用 CreateDefaultSubobject 创建：NewObject 出来的实例 archetype 会指向私有对象、存盘失败。
+	// 所以行星与恒星共用一个桥类，类型靠桥上的 Kind 切换。
 	Bridge = CreateDefaultSubobject<UPlanetParamBridge>(TEXT("PlanetParamBridge"));
+}
+
+void UPlanetBodyChildComponent::OnRegister()
+{
+	// 关卡加载、PIE 建实例时 Kind 已随桥读进来，赶在引擎按 ChildActorClass 生成子 Actor 之前换对类。
+	if (UClass* BodyClass = GetBodyClass())
+	{
+		SetChildActorClass(BodyClass);
+	}
+	Super::OnRegister();
+}
+
+UClass* UPlanetBodyChildComponent::GetBodyClass() const
+{
+	const UPlanetParamBridge* CelestialBridge = Cast<UPlanetParamBridge>(Bridge);
+	return CelestialBridge && CelestialBridge->IsStar() ? StarBodyClass : PlanetBodyClass;
+}
+
+void UPlanetBodyChildComponent::SyncBodyClass()
+{
+	UClass* BodyClass = GetBodyClass();
+	if (BodyClass && BodyClass != GetChildActorClass())
+	{
+		SetChildActorClass(BodyClass);
+	}
 }
 
 void UPlanetBodyChildComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerFunc)
@@ -80,6 +119,12 @@ void UPlanetBodyChildComponent::CreateChildActor(TFunction<void(AActor*)> Custom
 			{
 				Planet->RebuildPlanet();
 			}
+#if WITH_EDITOR
+			else
+			{
+				PlanetBodyChildPrivate::RefreshAllSunLights(World);
+			}
+#endif
 
 			// 编辑视口不一定 tick（实时关着），三盏方向光会停在初始朝向。子 Actor 建好后
 			// 立刻驱动一次，灯光方向在关卡打开时就正确。
@@ -126,6 +171,9 @@ void UPlanetBodyChildComponent::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 void UPlanetBodyChildComponent::ApplyBridgeToChild()
 {
+	// 改 Kind 走的也是桥的 PostEditChangeProperty：先把子 Actor 换成对应类型，再写参数。
+	SyncBodyClass();
+
 	AActor* Child = GetChildActor();
 	if (!Child || !Bridge || !Bridge->SupportsChild(Child))
 	{

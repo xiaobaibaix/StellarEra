@@ -129,9 +129,9 @@ StellarEraCelestial/
 │   ├── Src/    Geo/ Atmosphere/ Edit/ Invokers/ Interaction/ + 行星根级文件
 │   └── Tests/
 ├── Star/
-│   ├── Src/    StarBodyComponent / StarBodyChildComponent / StarParamBridge
+│   ├── Src/    StarBodyComponent
 │   └── Tests/
-└── Common/     ChildActorParamBridge（两种天体共用的基类）
+└── Common/     ChildActorParamBridge（子 Actor 参数桥基类）
 ```
 
 三条规则：

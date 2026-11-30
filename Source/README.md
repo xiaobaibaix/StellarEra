@@ -52,9 +52,9 @@ StellarEraCelestial/
 │   ├── Invokers/                 体素 LOD 接线 + IVoxelViewpointInvokers（角色 / 飞船实现）
 │   └── Interaction/              行星表面解析射线
 ├── Planet/Tests/
-├── Star/Src/                     恒星组件：StarBodyComponent / StarBodyChildComponent / StarParamBridge
+├── Star/Src/                     恒星组件：StarBodyComponent
 ├── Star/Tests/
-└── Common/                       ChildActorParamBridge（两种天体共用的基类）
+└── Common/                       ChildActorParamBridge（子 Actor 参数桥基类）
 ```
 
 行星与恒星共享体素世界与子 Actor 参数桥，所以放在同一个模块里；
@@ -146,7 +146,7 @@ Pawns，手里也有玩家控制器，所以直接调，**不设接口** —— 
 | 改挖掘笔刷范围 | `StellarEraCelestial/Planet/Src/Edit/Brush/PlanetEditBrush.cpp` |
 | 改渐进编辑的速度 | `StellarEraCelestial/Planet/Src/Edit/Progressive/PlanetProgressiveEdit.cpp` |
 | 改矿物怎么分布 | `StellarEraCelestial/Planet/Src/Geo/Bake/GeoMineralRules.cpp` |
-| 改恒星外观参数 | `StellarEraCelestial/Star/Src/StarParamBridge.cpp` |
+| 改恒星外观参数 | `StellarEraCelestial/Planet/Src/PlanetParamBridge.cpp`（桥上的 `Kind` / `MeshScale`） |
 | 改角色球面行走手感 | `StellarEraPawns/Src/Character/PlanetCharacterMovementComponent.cpp` |
 | 改飞船推力/阻尼 | `StellarEraPawns/Src/Spaceship/SpaceshipPawn.cpp` |
 | 改星图速度/缩放 | `StellarEraPawns/Src/StarMap/StarMapRigComponent.cpp`（速度曲线）/ `Src/StarMap/Input/StarMapInputComponent.cpp`（缩放绑定） |

@@ -84,6 +84,12 @@ void UPlanetSunLightComponent::RebuildSunLights()
 		}
 	}
 
+	// 统一代理上恒星也挂着本组件：没有行星可照就到此为止，否则恒星会给自己生成方向灯。
+	if (!GetPlanetOwner())
+	{
+		return;
+	}
+
 	// 显式列表优先；空则按世界里的恒星自动填充。
 	TArray<AActor*> Stars;
 	for (AActor* Star : SunStars)

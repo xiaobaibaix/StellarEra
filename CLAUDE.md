@@ -40,12 +40,12 @@ Source/
 │                          Src/Input/ 聚合三张 Pawn 动作表（控制器自己一条输入都不绑）
 ├── StellarEraCelestial/   天体：按天体分身，共用件在 Common/
 │                          Planet/Src/{Geo,Atmosphere,Edit,Interaction,Invokers}/
-│                          Planet/Src 根下：VoxelPlanetActor / PlanetBodyChildComponent
+│                          Planet/Src 根下：VoxelPlanetActor / PlanetBodyChildComponent / PlanetParamBridge
 │                          Planet/Src/Geo：Core（字段/岩性/图元）/ Bake（阶段+规则）/
 │                                  Snapshot（快照+缓存+求值）/ Voxel（体素适配器+材质）/
 │                                  Viewer（Slate 查看器, WITH_EDITOR）/ Debug / Assets（配方/目录）
-│                          Star/Src：StarBodyComponent / StarBodyChildComponent / StarParamBridge
-│                          Common：ChildActorParamBridge（两种天体共用的子 Actor 参数桥基类）
+│                          Star/Src：StarBodyComponent
+│                          Common：ChildActorParamBridge（子 Actor 参数桥基类）
 │                          Tests 跟天体走：Planet/Tests、Star/Tests
 │                          Invokers 里还有 IVoxelViewpointInvokers（三个 Pawn 与控制器共用）
 │                          Edit 里有 PlanetEditUI（编辑按钮布局，HUD 与两个 Pawn 共用）
@@ -64,7 +64,7 @@ Content/
 └── Code/               蓝图与资产，引擎路径 /Game/Code/...
     ├── Maps/           UniverseMap（唯一真实场景）/ NewMap / TestMap
     ├── Pawns/          BP_SpaceshipPawn / Character/BP_PlanetCharacter
-    ├── Planet/         BP_VoxelPlanet / BP_Star / BP_*Proxy / Materials/ /
+    ├── Planet/         BP_Celestial / BP_VoxelPlanet / BP_Star / Materials/ /
     │                   Data/DA_GeoRecipe_* / BakeCache/
     ├── Test/           测试代理蓝图
     └── Res/            GalaxyBackground / Sky / Star 背景资源
@@ -175,6 +175,7 @@ CDO 里挂 `UStarMapRigComponent` + `UStarMapInputComponent`，`CalcCamera` 转�
 | `APlanetCharacter` / `UPlanetCharacterMovementComponent` | Character | 球面行走；重力方向喂给 CMC |
 | `ASpaceshipPawn` | Spaceship | 街机飞船；推力交给 N 体求解器 |
 | `UPlanetAtmosphereComponent` | Atmosphere | 大气壳（球外可见、球内被背面剔除） |
+| `UPlanetBodyChildComponent` / `UPlanetParamBridge` | Planet | 天体代理 `BP_Celestial` 的子 Actor 载体与参数桥：桥上的 `Kind` 逐实例选行星或恒星 |
 
 ## 地质调试可视化（2026-11-14）
 - 图层由阶段自己声明：`IPlanetStage::DescribeDebugLayers`（中间场经 `ExportDebugFields` 进快照 `DebugFields`，只在编辑器烘焙时保留，不进哈希）。**新阶段只注册图层，查看器不用改**；测试 `StellarEra.Planet.Geo.Debug.Registry` 会抓「阶段没登记图层」。

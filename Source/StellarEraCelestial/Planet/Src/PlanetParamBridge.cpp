@@ -1,12 +1,50 @@
-#include "PlanetParamBridge.h"
+﻿#include "PlanetParamBridge.h"
 
+#include "Components/StaticMeshComponent.h"
 #include "PlanetAtmosphereComponent.h"
 #include "PlanetSkyLightComponent.h"
 #include "VoxelComponents/VoxelInvokerComponent.h"
 #include "VoxelPlanetActor.h"
 
+namespace
+{
+	// 恒星本体叫 StarMesh；没有同名的就退回第一个网格。
+	void ApplyStarScale(AActor* Child, float MeshScale)
+	{
+		TArray<UStaticMeshComponent*> MeshComponents;
+		Child->GetComponents<UStaticMeshComponent>(MeshComponents);
+		for (UStaticMeshComponent* MeshComponent : MeshComponents)
+		{
+			if (MeshComponent && (MeshComponents.Num() == 1 || MeshComponent->GetFName() == TEXT("StarMesh")))
+			{
+				MeshComponent->SetRelativeScale3D(FVector(MeshScale));
+				return;
+			}
+		}
+	}
+
+	bool HasStaticMesh(const AActor* Child)
+	{
+		TArray<UStaticMeshComponent*> MeshComponents;
+		const_cast<AActor*>(Child)->GetComponents<UStaticMeshComponent>(MeshComponents);
+		return MeshComponents.Num() > 0;
+	}
+}
+
 void UPlanetParamBridge::ApplyToChild(AActor* Child)
 {
+	if (!Child)
+	{
+		return;
+	}
+
+	// 行星子 Actor 永远按行星处理：切换类型的过程中 Kind 可能先于子 Actor 类变化，不能去缩放行星的网格。
+	if (IsStar() && !Cast<AVoxelPlanetActor>(Child))
+	{
+		ApplyStarScale(Child, MeshScale);
+		return;
+	}
+
 	AVoxelPlanetActor* Planet = Cast<AVoxelPlanetActor>(Child);
 	if (!Planet)
 	{
@@ -125,5 +163,13 @@ void UPlanetParamBridge::PullFromChild(AActor* Child)
 
 bool UPlanetParamBridge::SupportsChild(const AActor* Child) const
 {
-	return Cast<AVoxelPlanetActor>(Child) != nullptr;
+	if (!Child)
+	{
+		return false;
+	}
+	if (Cast<AVoxelPlanetActor>(Child))
+	{
+		return true;
+	}
+	return IsStar() && HasStaticMesh(Child);
 }

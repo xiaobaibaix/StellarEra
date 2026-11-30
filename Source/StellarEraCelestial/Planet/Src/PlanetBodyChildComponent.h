@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ChildActorComponent.h"
@@ -6,8 +6,8 @@
 #include "PlanetBodyChildComponent.generated.h"
 
 /**
- * 天体代理的子 Actor 载体：只持有一个参数桥，由桥负责把参数写进子 Actor。
- * ChildActorComponent 的模板属于类、关卡实例不可编辑；桥是 Instanced 的，随实例保存。
+ * 天体代理的子 Actor 载体，行星与恒星共用：只持有一个参数桥，桥上的 Kind 决定子 Actor 是哪一种。
+ * 桥是 Instanced 的、随实例保存；ChildActorClass 是类级模板、实例改不了，所以类由 Kind 推出来。
  */
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class STELLARERACELESTIAL_API UPlanetBodyChildComponent : public UChildActorComponent
@@ -17,20 +17,35 @@ class STELLARERACELESTIAL_API UPlanetBodyChildComponent : public UChildActorComp
 public:
 	UPlanetBodyChildComponent();
 
-	/** 子 Actor 的参数映射桥（行星/恒星各一个子类）；Instanced，逐实例可调。 */
+	/** 子 Actor 的参数桥；Instanced，逐实例可调，天体类型（Kind）也在这里选。 */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Celestial",
 		meta = (DisplayName = "Bridge", ShowInnerProperties))
 	TObjectPtr<UChildActorParamBridge> Bridge;
 
-	/** 把桥上的参数写进子 Actor；编辑器里同时重建世界。 */
+	/** Kind = 行星时生成的子 Actor 类（类默认值）。 */
+	UPROPERTY(EditDefaultsOnly, Category = "Celestial")
+	TSubclassOf<AActor> PlanetBodyClass;
+
+	/** Kind = 恒星时生成的子 Actor 类（类默认值）。 */
+	UPROPERTY(EditDefaultsOnly, Category = "Celestial")
+	TSubclassOf<AActor> StarBodyClass;
+
+	/** 把子 Actor 换成 Kind 对应的类，再把桥上的参数写进去；编辑器里同时重建世界。 */
 	UFUNCTION(BlueprintCallable, Category = "Celestial")
 	void ApplyBridgeToChild();
 
+	/** 只在子 Actor 类与 Kind 不一致时重建子 Actor。 */
+	void SyncBodyClass();
+
 	//~ Begin UChildActorComponent Interface
 	virtual void CreateChildActor(TFunction<void(AActor*)> CustomizerFunc = nullptr) override;
+	virtual void OnRegister() override;
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UChildActorComponent Interface
+
+private:
+	UClass* GetBodyClass() const;
 };
