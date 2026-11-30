@@ -265,6 +265,23 @@ public:
 	/** 宽窄收放：同一条山系沿走向变宽变窄的幅度。0 = 等宽，1 = 最窄处只剩三成。 */
 	UPROPERTY(EditAnywhere, Category = "阶段3（地形与构造）|宏观地形|古老造山带", meta = (DisplayName = "宽窄收放", EditCondition = "bStage3TerrainEnabled", ClampMin = "0", ClampMax = "1"))
 	float OldOrogenWidthVariation = 0.5f;
+
+	/** 地表细节：求值时在高程场上叠一层多尺度噪声，补贴图一格以下的起伏；远处 LOD 自动去掉比采样步长细的层。 */
+	UPROPERTY(EditAnywhere, Category = "阶段3（地形与构造）|宏观地形|地表细节", meta = (DisplayName = "启用", EditCondition = "bStage3TerrainEnabled"))
+	bool bSurfaceDetail = true;
+
+	/** 细节起伏幅度占半径比例（5e-5 ≈ 地球尺寸上 320 m）。 */
+	UPROPERTY(EditAnywhere, Category = "阶段3（地形与构造）|宏观地形|地表细节", meta = (DisplayName = "细节起伏幅度", EditCondition = "bStage3TerrainEnabled", ClampMin = "0", ClampMax = "0.002"))
+	float DetailAmplitudeRatio = 5.0e-5f;
+
+	/** 最粗一层的波长占半径比例（1.5e-3 ≈ 地球尺寸上 10 km，约两格高程贴图）。 */
+	UPROPERTY(EditAnywhere, Category = "阶段3（地形与构造）|宏观地形|地表细节", meta = (DisplayName = "细节最大波长", EditCondition = "bStage3TerrainEnabled", ClampMin = "0.00001", ClampMax = "0.05"))
+	float DetailWavelengthRatio = 1.5e-3f;
+
+	/** 层数：每层波长减半、振幅减半。8 层时最细约为最大波长的 1/128。 */
+	UPROPERTY(EditAnywhere, Category = "阶段3（地形与构造）|宏观地形|地表细节", meta = (DisplayName = "细节层数", EditCondition = "bStage3TerrainEnabled", ClampMin = "1", ClampMax = "12"))
+	int32 DetailOctaves = 8;
+
 	/** 阶段 3 的撒矿。 */
 	UPROPERTY(EditAnywhere, Category = "阶段3（地形与构造）|宏观地形|撒矿", meta = (DisplayName = "启用撒矿", EditCondition = "bStage3TerrainEnabled")) bool bScatterStage3 = true;
 	/** 本阶段的撒矿器：增删、排序只影响本阶段。 */

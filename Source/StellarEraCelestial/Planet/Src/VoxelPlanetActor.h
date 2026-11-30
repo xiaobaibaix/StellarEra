@@ -332,6 +332,9 @@ private:
 	/** geo 模式的建世界流程；快照没到时只发起烘焙并返回。 */
 	void RebuildGeoPlanet();
 
+	/** 按配方与当前半径算地表细节噪声（体素单位）；没配方或关掉时返回空细节。 */
+	FGeoSurfaceDetail ComputeSurfaceDetail() const;
+
 	/** 配方产物，非 UPROPERTY：体素线程要的是无 UObject 的 const 快照。 */
 	TSharedPtr<const FPlanetSnapshot> GeoSnapshot;
 	bool bGeoBakeInFlight = false;
