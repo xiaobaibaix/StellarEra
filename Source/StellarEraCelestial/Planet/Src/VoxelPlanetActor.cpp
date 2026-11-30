@@ -36,6 +36,7 @@
 #include "PlanetGeoDebugRender.h"
 #include "PlanetShapeEval.h"
 #include "PlanetSurfaceRay.h"
+
 #include "VoxelData/VoxelData.h"
 #include "VoxelData/VoxelDataIncludes.h"
 #include "VoxelData/VoxelDataLock.h"
@@ -426,10 +427,20 @@ UTexture2D* AVoxelPlanetActor::CreatePaletteTexture(const TArray<FColor>& Pixels
 	return Texture;
 }
 
-UMaterialInterface* AVoxelPlanetActor::ChooseBiomeParentMaterial(UMaterialInterface* Fallback)
+UMaterialInterface* AVoxelPlanetActor::ChooseBiomeParentMaterial(UMaterialInterface* Fallback) const
 {
 	// LoadObject 找不到时返回 null 且不缓存失败：资产由构建器稍后生成也能立刻生效。
 	// LOAD_NoWarn/Quiet：M_GeoPlanet 在构建器跑之前不存在，缺资产不是错误，别刷警告。
+	// 地表贴图材质优先；挖开/剖面的岩性显示这一版先不管（M_GeoPlanet 留作退路）。
+	if (SurfaceMaterial)
+	{
+		return SurfaceMaterial;
+	}
+	if (UMaterialInterface* DefaultSurface = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Code/Planet/Surface/MI_PlanetSurface_Earth.MI_PlanetSurface_Earth"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		return DefaultSurface;
+	}
 	if (UMaterialInterface* GeoMaterial = LoadObject<UMaterialInterface>(
 		nullptr, TEXT("/Game/Code/Planet/Materials/M_GeoPlanet.M_GeoPlanet"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
@@ -969,6 +980,18 @@ void AVoxelPlanetActor::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		VoxelMaterial = BaseVoxelMaterial;
 		bRestoreVoxelMaterialAfterSave = true;
+
+		// PostSaveRoot 只发给包的根对象：代理下的子行星跟代理同包、不是根，永远收不到，
+		// 存一次关卡地表就退回基础材质。所以下一帧再换回来（保存是同步的，下一帧已结束）。
+		TWeakObjectPtr<AVoxelPlanetActor> WeakThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+		{
+			if (AVoxelPlanetActor* Planet = WeakThis.Get())
+			{
+				Planet->RestoreVoxelMaterialAfterSave();
+			}
+			return false;
+		}));
 	}
 
 	Super::PreSave(ObjectSaveContext);
@@ -977,15 +1000,25 @@ void AVoxelPlanetActor::PreSave(FObjectPreSaveContext ObjectSaveContext)
 void AVoxelPlanetActor::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 {
 	Super::PostSaveRoot(ObjectSaveContext);
+	RestoreVoxelMaterialAfterSave();
+}
 
-	if (bRestoreVoxelMaterialAfterSave)
+void AVoxelPlanetActor::RestoreVoxelMaterialAfterSave()
+{
+	if (!bRestoreVoxelMaterialAfterSave)
 	{
-		bRestoreVoxelMaterialAfterSave = false;
+		return;
+	}
+	bRestoreVoxelMaterialAfterSave = false;
 
-		// MID 可能已被 GC（保存期间换关卡）；为空就保持父材质，下次重建会重装。
-		if (BiomeMaterial)
+	// MID 可能已被 GC（保存期间换关卡）；为空就保持父材质，下次重建会重装。
+	if (BiomeMaterial && VoxelMaterial != BiomeMaterial)
+	{
+		VoxelMaterial = BiomeMaterial;
+		// 保存期间若有重建，块已按基础材质建好，必须重新下发。
+		if (IsCreated())
 		{
-			VoxelMaterial = BiomeMaterial;
+			UVoxelBlueprintLibrary::ApplyNewMaterials(this);
 		}
 	}
 }
@@ -1672,7 +1705,8 @@ bool AVoxelPlanetActor::ApplyGeoDebugOverlay()
 		const double T0 = FPlatformTime::Seconds();
 		UE_LOG(LogTemp, Log, TEXT("[高程底图] R0=%.0f  Min=%.0f  Max=%.0f  CrustSplit=%.1f"),
 			GeoSnapshot->R0, GeoSnapshot->MinSurfaceRadius, GeoSnapshot->MaxSurfaceRadius, GeoSnapshot->CrustSplitElevation);
-		UTextureCube* Cube = PlanetGeoDebugRender::BakeCube(*GeoSnapshot, *CubeLayer, 1024, WorldToField);
+		UTextureCube* Cube = PlanetGeoDebugRender::BakeCube(*GeoSnapshot, *CubeLayer, 1024, WorldToField,
+			/*bElevationAlpha=*/true, VoxelSize);
 		if (!Cube)
 		{
 			return RestoreBaseMaterial();
@@ -1702,8 +1736,37 @@ bool AVoxelPlanetActor::ApplyGeoDebugOverlay()
 	BiomeMaterial->SetTextureParameterValue(TEXT("BiomeCube"), BiomeCubemap);
 
 	BindGeoPalette(BiomeMaterial);
+	RefreshSurfaceStyle();
 
 	const bool bSwitched = VoxelMaterial != BiomeMaterial;
 	VoxelMaterial = BiomeMaterial;
 	return bSwitched;
+}
+
+void AVoxelPlanetActor::RefreshSurfaceStyle()
+{
+	if (!BiomeMaterial)
+	{
+		return;
+	}
+	// 换了材质实例：MID 父级不对就整张重建（ApplyGeoDebugOverlay 建好后会回调本函数，父级已对上不再递归）。
+	if (BiomeMaterial->Parent != ChooseBiomeParentMaterial(BaseVoxelMaterial))
+	{
+		if (IsGeoMode() && ApplyGeoDebugOverlay() && IsCreated())
+		{
+			UVoxelBlueprintLibrary::ApplyNewMaterials(this);
+		}
+		return;
+	}
+	// 只写每颗行星不同的量；其余参数归材质实例，代码不碰。
+	// LandHeightM：alpha 的 254 档对应的实际高度（米），材质的高度带阈值按米写，和星球起伏解耦。
+	float SeaLevelCm = GetSurfaceRadiusCm();
+	float LandHeightM = 1.f;
+	if (GeoSnapshot.IsValid() && GeoSnapshot->R0 > 0.0)
+	{
+		SeaLevelCm = float(GeoSnapshot->R0) * VoxelSize;
+		LandHeightM = float(GeoSnapshot->MaxSurfaceRadius - GeoSnapshot->R0) * VoxelSize / 100.f;
+	}
+	BiomeMaterial->SetScalarParameterValue(TEXT("PlanetRadiusCm"), SeaLevelCm);
+	BiomeMaterial->SetScalarParameterValue(TEXT("LandHeightM"), LandHeightM);
 }

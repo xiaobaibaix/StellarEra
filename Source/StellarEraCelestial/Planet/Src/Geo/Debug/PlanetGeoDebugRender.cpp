@@ -7,6 +7,7 @@
 #include "Misc/Paths.h"
 #include "PlanetBiomeCubemap.h"
 #include "PlanetBakePipeline.h"
+#include "PlanetDebugColor.h"
 #include "PlanetGeoDebugView3D.h"
 #include "PlanetMaterialEval.h"
 #include "PlanetShapeEval.h"
@@ -143,8 +144,10 @@ bool PlanetGeoDebugRender::SavePng(const FString& Path, int32 W, int32 H, const 
 }
 
 UTextureCube* PlanetGeoDebugRender::BakeCube(const FPlanetSnapshot& S, const FGeoDebugLayer& Layer, int32 Resolution,
-	const FQuat& WorldToField)
+	const FQuat& WorldToField, bool bElevationAlpha, float VoxelSizeCm)
 {
+	const double LandHeight = FMath::Max(S.MaxSurfaceRadius - S.R0, 1.0);
+	const float VoxelToMeter = FMath::Max(VoxelSizeCm, 1.f) / 100.f;
 	if (Resolution <= 0) { return nullptr; }
 	UTextureCube* Texture = UTextureCube::CreateTransient(Resolution, Resolution, PF_B8G8R8A8, NAME_None);
 	if (!Texture || !Texture->GetPlatformData() || Texture->GetPlatformData()->Mips.Num() == 0) { return nullptr; }
@@ -162,7 +165,26 @@ UTextureCube* PlanetGeoDebugRender::BakeCube(const FPlanetSnapshot& S, const FGe
 			const FVector D = PlanetBiomeCubemap::FaceUVToDirection(Face,
 				(float(X) + 0.5f) / float(Resolution), (float(Y) + 0.5f) / float(Resolution));
 			const FVector3f Dir(WorldToField.RotateVector(D).GetSafeNormal());
-			All[Row * Resolution + X] = GeoDebugOpaque(Layer.ColorOf(S, GeoDebugSampleAt(S, Layer, SurfacePoint(S, Dir, Layer.Domain))));
+			FColor C;
+			if (bElevationAlpha)
+			{
+				// 地表配色用绝对高程（米）：这里绕开调试图层的归一化色带，否则换颗起伏不同的星整片配色都会缩放。
+				C = PlanetDebugColor::FromElevationMeters(
+					float(PlanetShapeEval::SurfaceRadius(S, Dir) - S.R0) * VoxelToMeter,
+					float(S.R0 - S.MinSurfaceRadius) * VoxelToMeter,
+					float(S.CrustSplitElevation) * VoxelToMeter);
+				C.A = 255;
+			}
+			else
+			{
+				C = GeoDebugOpaque(Layer.ColorOf(S, GeoDebugSampleAt(S, Layer, SurfacePoint(S, Dir, Layer.Domain))));
+			}
+			if (bElevationAlpha)
+			{
+				const double E = PlanetShapeEval::SurfaceRadius(S, Dir) - S.R0;
+				C.A = E <= 0.0 ? 0 : uint8(FMath::Clamp(1.0 + 254.0 * E / LandHeight, 1.0, 255.0));
+			}
+			All[Row * Resolution + X] = C;
 		}
 	});
 
@@ -191,7 +213,7 @@ UTextureCube* PlanetGeoDebugRender::BakeCube(const FPlanetSnapshot& S, const FGe
 			const FColor& D = Src[(2 * Y + 1) * PrevRes + 2 * X + 1];
 			Cur[(Face * R + Y) * R + X] = FColor(
 				uint8((A.R + B.R + C.R + D.R + 2) / 4), uint8((A.G + B.G + C.G + D.G + 2) / 4),
-				uint8((A.B + B.B + C.B + D.B + 2) / 4), 255);
+				uint8((A.B + B.B + C.B + D.B + 2) / 4), uint8((A.A + B.A + C.A + D.A + 2) / 4));
 		}
 		FTexture2DMipMap* NewMip = new FTexture2DMipMap(R, R, 1);
 		Texture->GetPlatformData()->Mips.Add(NewMip);

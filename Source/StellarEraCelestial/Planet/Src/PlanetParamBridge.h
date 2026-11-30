@@ -6,6 +6,7 @@
 #include "PlanetParamBridge.generated.h"
 
 class UPlanetRecipe;
+class UMaterialInterface;
 
 /** 天体代理的子 Actor 类型；存在桥上，逐实例可选。 */
 UENUM(BlueprintType)
@@ -49,6 +50,11 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Planet|Geo", meta = (EditCondition = "Kind == ECelestialBodyKind::Planet", DisplayName = "CacheKey"))
 	FString CacheKey;
+
+	// ── Surface ──
+	/** 地表风格 = M_PlanetSurface 的材质实例；空 = MI_PlanetSurface_Earth。 */
+	UPROPERTY(EditAnywhere, Category = "Planet|Surface", meta = (DisplayName = "SurfaceMaterial"))
+	TObjectPtr<UMaterialInterface> SurfaceMaterial;
 
 	// ── Render ──
 	UPROPERTY(EditAnywhere, Category = "Planet|Render", meta = (EditCondition = "Kind == ECelestialBodyKind::Planet", DisplayName = "MaxLOD", ClampMin = "0", ClampMax = "26"))
