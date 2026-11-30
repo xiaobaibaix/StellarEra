@@ -115,7 +115,8 @@ void UPlanetBodyChildComponent::CreateChildActor(TFunction<void(AActor*)> Custom
 		if (const UWorld* World = GetWorld();
 			World && World->WorldType == EWorldType::Editor)
 		{
-			if (AVoxelPlanetActor* Planet = Cast<AVoxelPlanetActor>(Child))
+			AVoxelPlanetActor* Planet = Cast<AVoxelPlanetActor>(Child);
+			if (Planet)
 			{
 				Planet->RebuildPlanet();
 			}
@@ -132,7 +133,15 @@ void UPlanetBodyChildComponent::CreateChildActor(TFunction<void(AActor*)> Custom
 			{
 				if (UPlanetSunLightComponent* SunLight = OwnerActor->FindComponentByClass<UPlanetSunLightComponent>())
 				{
-					SunLight->RefreshLightingNow();
+					if (Planet)
+					{
+						SunLight->RefreshLightingNow();
+					}
+					else
+					{
+						// 统一代理上恒星也挂着驱动：从行星切过来时，把上一颗行星留下的灯收走。
+						SunLight->RebuildSunLights();
+					}
 				}
 #if WITH_EDITOR
 				// 关卡加载时同样会被缓存的实例数据盖回（实测 bUpdateInEditorWorld 重开后变回旧值）。
