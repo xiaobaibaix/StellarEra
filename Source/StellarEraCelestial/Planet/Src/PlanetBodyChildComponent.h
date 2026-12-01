@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ChildActorComponent.h"
 #include "ChildActorParamBridge.h"
+#include "PlanetParamBridge.h"
 #include "PlanetBodyChildComponent.generated.h"
 
 /**
@@ -37,6 +38,11 @@ public:
 	/** 只在子 Actor 类与 Kind 不一致时重建子 Actor。 */
 	void SyncBodyClass();
 
+	/** 由代理子类构造时调用：子 Actor 类型固定为 Kind，之后桥上的 Kind 被改也会被拉回。 */
+	void LockKind(ECelestialBodyKind Kind);
+
+	bool IsKindLocked() const { return bKindLocked; }
+
 	//~ Begin UChildActorComponent Interface
 	virtual void CreateChildActor(TFunction<void(AActor*)> CustomizerFunc = nullptr) override;
 	virtual void OnRegister() override;
@@ -48,4 +54,13 @@ public:
 
 private:
 	UClass* GetBodyClass() const;
+
+	/** 锁定时把桥上的 Kind 改回 LockedKind；旧实例反序列化可能带着别的值。 */
+	void EnforceLockedKind();
+
+	UPROPERTY()
+	bool bKindLocked = false;
+
+	UPROPERTY()
+	ECelestialBodyKind LockedKind = ECelestialBodyKind::Planet;
 };

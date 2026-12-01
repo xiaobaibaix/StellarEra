@@ -72,8 +72,28 @@ UPlanetBodyChildComponent::UPlanetBodyChildComponent()
 	Bridge = CreateDefaultSubobject<UPlanetParamBridge>(TEXT("PlanetParamBridge"));
 }
 
+void UPlanetBodyChildComponent::LockKind(const ECelestialBodyKind Kind)
+{
+	bKindLocked = true;
+	LockedKind = Kind;
+	EnforceLockedKind();
+}
+
+void UPlanetBodyChildComponent::EnforceLockedKind()
+{
+	if (!bKindLocked)
+	{
+		return;
+	}
+	if (UPlanetParamBridge* CelestialBridge = Cast<UPlanetParamBridge>(Bridge))
+	{
+		CelestialBridge->Kind = LockedKind;
+	}
+}
+
 void UPlanetBodyChildComponent::OnRegister()
 {
+	EnforceLockedKind();
 	// 关卡加载、PIE 建实例时 Kind 已随桥读进来，赶在引擎按 ChildActorClass 生成子 Actor 之前换对类。
 	if (UClass* BodyClass = GetBodyClass())
 	{
@@ -90,6 +110,7 @@ UClass* UPlanetBodyChildComponent::GetBodyClass() const
 
 void UPlanetBodyChildComponent::SyncBodyClass()
 {
+	EnforceLockedKind();
 	UClass* BodyClass = GetBodyClass();
 	if (BodyClass && BodyClass != GetChildActorClass())
 	{
@@ -150,6 +171,14 @@ void UPlanetBodyChildComponent::CreateChildActor(TFunction<void(AActor*)> Custom
 			}
 		}
 	});
+
+	// 定制回调在 FinishSpawning 之前，子 Actor 的蓝图 SCS 组件（大气、天光）那时还不存在，桥写不进去。
+	// PIE 没有编辑器的下一帧补写，必须在生成完成后再套一次，否则 PIE 里用的是蓝图默认值。
+	AActor* Child = GetChildActor();
+	if (Child && Bridge && Bridge->SupportsChild(Child))
+	{
+		Bridge->ApplyToChild(Child);
+	}
 }
 
 #if WITH_EDITOR

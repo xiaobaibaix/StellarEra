@@ -26,7 +26,8 @@ class STELLARERACELESTIAL_API UPlanetParamBridge : public UChildActorParamBridge
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Celestial")
+	// 只读：类型由代理子类（AStarProxyActor / APlanetProxyActor）决定；字段保留供旧实例反序列化。
+	UPROPERTY(VisibleAnywhere, Category = "Celestial")
 	ECelestialBodyKind Kind = ECelestialBodyKind::Planet;
 
 	// ── Star ──
