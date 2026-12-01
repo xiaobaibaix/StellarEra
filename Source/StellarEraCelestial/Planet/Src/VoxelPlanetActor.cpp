@@ -719,21 +719,22 @@ void AVoxelPlanetActor::RebuildPlanet()
 		return;
 	}
 
-	// 蓝图编辑器/预览的瞬态世界不烘焙：缓存键会落在 PC_Transient_*，永远不命中，
-	// 每次打开蓝图都全量重烤一分多钟。真正的编辑器关卡与 PIE 世界不受影响。
-	if (PreviewWorld->GetMapName() == TEXT("Transient"))
-	{
-		return;
-	}
-
 #if WITH_EDITORONLY_DATA
 	// 预览球按真实半径缩放（引擎球半径 50 cm），略小一点免得与体素地表抢深度。
+	// 必须在 Transient 早退之前：蓝图视口与缩略图都跑在 Transient 世界。
 	if (EditorPreviewSphere)
 	{
 		EditorPreviewSphere->SetWorldScale3D(FVector(FMath::Max(GetSurfaceRadiusCm(), 1.f) * 0.995f / 50.f));
 		EditorPreviewSphere->SetVisibility(!IsCreated());
 	}
 #endif
+
+	// 蓝图编辑器/预览的瞬态世界不烘焙：缓存键会落在 PC_Transient_*，永远不命中，
+	// 每次打开蓝图都全量重烤一分多钟。真正的编辑器关卡与 PIE 世界不受影响。
+	if (PreviewWorld->GetMapName() == TEXT("Transient"))
+	{
+		return;
+	}
 
 	// 也在这里修一次（BeginPlay / PostEditChangeProperty 入口同样可能撞上旧树），
 	// 且必须排在哈希守卫之前，否则修正会被一起吞掉。函数自带已是新树就早退。
