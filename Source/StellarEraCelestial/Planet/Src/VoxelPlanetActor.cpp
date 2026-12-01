@@ -213,7 +213,7 @@ AVoxelPlanetActor::AVoxelPlanetActor()
 		}
 		EditorPreviewSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		EditorPreviewSphere->SetCastShadow(false);
-		EditorPreviewSphere->bHiddenInGame = true;
+		// 不能设 bHiddenInGame：缩略图渲染器会跳过这类组件（FClassActorThumbnailScene），游戏里改在 BeginPlay 隐藏。
 		EditorPreviewSphere->bIsEditorOnly = true;
 	}
 #endif
@@ -657,6 +657,13 @@ void AVoxelPlanetActor::OnConstruction(const FTransform& Transform)
 void AVoxelPlanetActor::BeginPlay()
 {
 	Super::BeginPlay();
+
+#if WITH_EDITORONLY_DATA
+	if (EditorPreviewSphere)
+	{
+		EditorPreviewSphere->SetVisibility(false);
+	}
+#endif
 
 	// 独立行星（没有代理父级）自己补一份太阳光驱动；代理下的行星由代理负责，避免双驱动。
 	if (!GetAttachParentActor() && !SunLightDriver)
