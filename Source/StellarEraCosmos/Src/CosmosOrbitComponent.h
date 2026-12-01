@@ -72,6 +72,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cosmos|Body")
 	bool bRegistersWithSimulation = true;
 
+	/** 是否作为引力源：bExertsGravity 打开且质量不低于子系统的 GravitySourceMinMassEarth。所有读方都走这里。 */
+	bool IsGravitySource() const;
+
+	/** IsGravitySource 的纯函数版本；质量恰好等于下限算引力源。 */
+	static bool IsGravitySourceMass(double InMassEarth, bool bInExertsGravity, double MinMassEarth)
+	{
+		return bInExertsGravity && InMassEarth >= MinMassEarth;
+	}
+
 	/** 求解器里的索引。运行时由子系统填写，不要手改。 */
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Cosmos")
 	int32 SimulatorIndex = INDEX_NONE;

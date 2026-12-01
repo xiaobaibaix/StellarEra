@@ -177,6 +177,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics")
 	double RideRadiusScale = 2.0;
 
+	/** 引力源质量下限（M⊕）：低于它只受吸引、不吸引别人，省掉 N² 里大量无效项。1e-6 ≈ 公里级小天体。 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
+	double GravitySourceMinMassEarth = 1e-6;
+
 	/** 诊断日志间隔（秒）。设 0 关闭。 */
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Debug")
 	float DiagnosticInterval = 5.f;

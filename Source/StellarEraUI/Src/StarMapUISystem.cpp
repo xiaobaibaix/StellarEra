@@ -38,7 +38,7 @@ bool UStarMapUISystem::BuildBodyInfo(AActor* Body, FStarMapBodyInfo& OutInfo)
 	OutInfo.MassSolar = CosmosMass::EarthMassToSolarMass(Orbit->MassEarth);
 	OutInfo.SimulatorIndex = Orbit->SimulatorIndex;
 	OutInfo.bReceivesForces = Orbit->bReceivesForces;
-	OutInfo.bExertsGravity = Orbit->bExertsGravity;
+	OutInfo.bExertsGravity = Orbit->IsGravitySource();
 
 	// 位置/速度按需换算：优先用运行期子系统的标定与求解器速度；编辑器世界
 	// 没有子系统，标定退回 CDO 配置，速度退回初速。

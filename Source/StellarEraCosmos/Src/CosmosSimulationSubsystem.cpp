@@ -117,8 +117,8 @@ void UCosmosSimulationSubsystem::AddBodyToSimulator(UCosmosOrbitComponent* Compo
 	State.Mass = CosmosMass::EarthMassToSolarMass(Component->MassEarth);
 	State.OwnerActor = BodyActor;
 
-	// 单向引力：bExertsGravity 关掉的是测试粒子，引力源质量按 0 算、自己仍被吸引；Mass 保持真实值供接触与诊断用。
-	State.bTestParticle = !Component->bExertsGravity;
+	// 单向引力：IsGravitySource 为假（开关关掉或质量低于下限）是测试粒子，引力源质量按 0 算、自己仍被吸引；Mass 保持真实值供接触与诊断用。
+	State.bTestParticle = !Component->IsGravitySource();
 	State.bReceivesForces = Component->bReceivesForces;
 
 	if (const ICosmosBody* Ship = Cast<ICosmosBody>(BodyActor))

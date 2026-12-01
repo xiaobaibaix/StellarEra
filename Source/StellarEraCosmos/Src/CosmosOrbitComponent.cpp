@@ -13,6 +13,12 @@ UCosmosOrbitComponent::UCosmosOrbitComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+bool UCosmosOrbitComponent::IsGravitySource() const
+{
+	return IsGravitySourceMass(MassEarth, bExertsGravity,
+		GetDefault<UCosmosSimulationSubsystem>()->GravitySourceMinMassEarth);
+}
+
 void UCosmosOrbitComponent::PostLoad()
 {
 	Super::PostLoad();

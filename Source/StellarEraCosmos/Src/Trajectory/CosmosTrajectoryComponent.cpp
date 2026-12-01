@@ -1055,7 +1055,7 @@ bool UCosmosTrajectoryComponent::ResolveHillSphereRadiusCm(double& OutRadiusCm)
 	{
 		return false;
 	}
-	if (!SelfOrbit->bExertsGravity)
+	if (!SelfOrbit->IsGravitySource())
 	{
 		return false;   // 不产生引力的天体（飞船）没有「引力主导范围」
 	}
@@ -1068,7 +1068,7 @@ bool UCosmosTrajectoryComponent::ResolveHillSphereRadiusCm(double& OutRadiusCm)
 	for (TObjectIterator<UCosmosOrbitComponent> It; It; ++It)
 	{
 		const UCosmosOrbitComponent* Candidate = *It;
-		if (!Candidate || Candidate == SelfOrbit || !Candidate->bExertsGravity)
+		if (!Candidate || Candidate == SelfOrbit || !Candidate->IsGravitySource())
 		{
 			continue;
 		}
@@ -1208,7 +1208,7 @@ void UCosmosTrajectoryComponent::AppendDominancePartition(const FVector& Anchor,
 	UWorld* World = GetWorld();
 	AActor* SelfActor = GetOwner();
 	UCosmosOrbitComponent* SelfOrbit = GetOrbitComponent();
-	if (!World || !SelfActor || !SelfOrbit || !SelfOrbit->bExertsGravity)
+	if (!World || !SelfActor || !SelfOrbit || !SelfOrbit->IsGravitySource())
 	{
 		return;   // 飞船等不产生引力的天体没有主导区
 	}
@@ -1218,7 +1218,7 @@ void UCosmosTrajectoryComponent::AppendDominancePartition(const FVector& Anchor,
 	for (TObjectIterator<UCosmosOrbitComponent> It; It; ++It)
 	{
 		UCosmosOrbitComponent* Candidate = *It;
-		if (!Candidate || Candidate->GetWorld() != World || !Candidate->bExertsGravity)
+		if (!Candidate || Candidate->GetWorld() != World || !Candidate->IsGravitySource())
 		{
 			continue;
 		}
@@ -1267,7 +1267,7 @@ void UCosmosTrajectoryComponent::AppendDominancePartition(const FVector& Anchor,
 		CandidateActor->GetComponents<UCosmosOrbitComponent>(CandidateOrbits);
 		for (const UCosmosOrbitComponent* CandidateOrbit : CandidateOrbits)
 		{
-			if (CandidateOrbit && CandidateOrbit->bExertsGravity
+			if (CandidateOrbit && CandidateOrbit->IsGravitySource()
 				&& FMath::IsFinite(CandidateOrbit->MassEarth)
 				&& CandidateOrbit->MassEarth > 0.0)
 			{
@@ -1490,7 +1490,7 @@ void UCosmosTrajectoryComponent::DrawInEditor()
 		State.OwnerActor = OwnerActor;
 
 		// 与 AddBodyToSimulator 同口径：单向引力天体在预览里也不拽别人，否则会看着行星被飞船拉偏。
-		State.bTestParticle = !Component->bExertsGravity;
+		State.bTestParticle = !Component->IsGravitySource();
 
 		EditorSimulator.AddBody(State);
 	}
