@@ -4,7 +4,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
-#include "CosmosOrbitComponent.h"
 #include "StarBodyComponent.h"
 
 AStarBodyActor::AStarBodyActor()
@@ -46,6 +45,5 @@ AStarBodyActor::AStarBodyActor()
 		StarMesh->SetMaterial(0, SunMaterial.Object);
 	}
 
-	Orbit = CreateDefaultSubobject<UCosmosOrbitComponent>(TEXT("Orbit"));
 	StarBody = CreateDefaultSubobject<UStarBodyComponent>(TEXT("StarBody"));
 }

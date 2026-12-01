@@ -64,7 +64,7 @@ Content/
 └── Code/               蓝图与资产，引擎路径 /Game/Code/...
     ├── Maps/           UniverseMap（唯一真实场景）/ NewMap / TestMap
     ├── Pawns/          BP_SpaceshipPawn / Character/BP_PlanetCharacter
-    ├── Planet/         BP_PlanetProxy / BP_StarProxy / BP_MassProxy / BP_VoxelPlanet / BP_Star / Materials/ /
+    ├── Planet/         BP_PlanetProxy / BP_StarProxy / BP_VoxelPlanet / BP_Star / Materials/ /
     │                   Data/DA_GeoRecipe_* / BakeCache/
     ├── Test/           测试代理蓝图
     └── Res/            GalaxyBackground / Sky / Star 背景资源
