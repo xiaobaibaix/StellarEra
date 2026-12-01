@@ -39,6 +39,9 @@ UPlanetSunLightComponent::UPlanetSunLightComponent()
 	// 编辑器里也要 tick：否则摆星、拖行星时三盏方向光停在初始朝向（全部指向同一处），
 	// 只有进 PIE 才对。灯本身有变化检测，静止场景不会逐帧标脏。
 	bTickInEditor = true;
+
+	// 灯只是载体：方向、颜色、强度全由 UStarBodyComponent::DriveSunLight 写，不需要蓝图子类。
+	StarLightClass = ADirectionalLight::StaticClass();
 }
 
 void UPlanetSunLightComponent::BeginPlay()
@@ -147,16 +150,6 @@ void UPlanetSunLightComponent::RebuildSunLights()
 			continue;
 		}
 
-		// BP_StarLight 用自己的 StarActor/PlanetActor 变量认星与行星。
-		if (FObjectProperty* StarProperty = FindFProperty<FObjectProperty>(Light->GetClass(), TEXT("StarActor")))
-		{
-			StarProperty->SetObjectPropertyValue_InContainer(Light, Star);
-		}
-		if (FObjectProperty* PlanetProperty = FindFProperty<FObjectProperty>(Light->GetClass(), TEXT("PlanetActor")))
-		{
-			PlanetProperty->SetObjectPropertyValue_InContainer(Light, Owner);
-		}
-
 		Light->FinishSpawning(SpawnTransform);
 		Light->AttachToActor(Owner, FAttachmentTransformRules::KeepWorldTransform);
 
@@ -176,17 +169,8 @@ void UPlanetSunLightComponent::RebuildSunLights()
 		SpawnedLights.Add(Light);
 	}
 
-	// 每盏灯刷新一次（BP_StarLight::RefreshLight）。
-	for (ADirectionalLight* Light : SpawnedLights)
-	{
-		if (IsValid(Light))
-		{
-			if (UFunction* RefreshFunction = Light->FindFunction(TEXT("RefreshLight")))
-			{
-				Light->ProcessEvent(RefreshFunction, nullptr);
-			}
-		}
-	}
+	// 新灯生成时朝向 / 强度都是默认值，立刻驱动一次，编辑视口不 tick 时也对。
+	RefreshLightingNow();
 
 	UE_LOG(LogTemp, Display, TEXT("[星灯] %s 生成 %d 盏方向光（主光 %s）"),
 		*Owner->GetName(), SpawnedLights.Num(), *GetNameSafe(NearestStar));

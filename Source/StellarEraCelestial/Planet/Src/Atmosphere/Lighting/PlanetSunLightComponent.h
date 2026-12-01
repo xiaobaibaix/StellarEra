@@ -58,7 +58,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Planet|SunLight", meta = (DisplayName = "SunStars"))
 	TArray<TObjectPtr<AActor>> SunStars;
 
-	/** 生成的方向光灯类，通常配 BP_StarLight。空 = 不自动生成，沿用关卡里已有的灯。 */
+	/** 生成的方向光灯类，默认引擎 ADirectionalLight。空 = 不自动生成，沿用关卡里已有的灯。 */
 	UPROPERTY(EditAnywhere, Category = "Planet|SunLight", meta = (DisplayName = "StarLightClass"))
 	TSubclassOf<ADirectionalLight> StarLightClass;
 
