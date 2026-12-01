@@ -2,6 +2,7 @@
 
 #include "SpaceshipPawn.h"
 
+#include "CosmosOrbitComponent.h"
 #include "CosmosSimulationSubsystem.h"
 #include "CosmosTypes.h"
 
@@ -57,6 +58,14 @@ ASpaceshipPawn::ASpaceshipPawn()
 	Hull->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Hull->SetCollisionObjectType(ECC_Pawn);
 	Hull->SetCollisionResponseToAllChannels(ECR_Block);
+
+	// 位移归 Chaos、力由 N 体子系统施加（与天体同一条路径）。引擎重力关掉：引力全由求解器给；
+	// 阻尼清零：默认 0.01/s 会额外刹车，求解器已把阻尼合成进力里。
+	Hull->SetSimulatePhysics(true);
+	Hull->SetEnableGravity(false);
+	Hull->SetLinearDamping(0.f);
+	Hull->SetAngularDamping(0.f);
+	Hull->SetUseCCD(true);
 
 	// C++ 只给一个引擎立方体兜底，让裸放的 ASpaceshipPawn 不至于隐形。真实模型归子蓝图：
 	// 换模型用 HullMesh，摆变换在蓝图视口里拖 Hull。这里不能写项目资产路径 —— 构造函数
@@ -171,53 +180,9 @@ bool ASpaceshipPawn::IsStarMapActive() const
 
 FVector ASpaceshipPawn::GetVelocity() const
 {
-	// 物理模式下 CosmosVelocity 不再每帧写回，直接读刚体，HUD/阻力/预测都拿真值。
-	return bPhysicsDriven && Hull ? Hull->GetPhysicsLinearVelocity() : CosmosVelocity;
+	// 刚体模拟时 CosmosVelocity 不再写回；退回求解器积分（无碰撞体）时才用它。
+	return Hull && Hull->IsSimulatingPhysics() ? Hull->GetPhysicsLinearVelocity() : CosmosVelocity;
 }
-
-bool ASpaceshipPawn::SetPhysicsDriven(const bool bDriven, const float MassKg)
-{
-	if (!Hull || (bDriven && MassKg <= 0.f))
-	{
-		return false;
-	}
-
-	if (bDriven == bPhysicsDriven)
-	{
-		return true;
-	}
-
-	if (bDriven)
-	{
-		Hull->SetSimulatePhysics(true);
-		Hull->SetEnableGravity(false);
-		Hull->SetMassOverrideInKg(NAME_None, MassKg, true);
-		Hull->SetUseCCD(true);
-		// 引擎默认线性阻尼 0.01/s 会额外刹车；求解器已经把阻尼合成进力里。
-		Hull->SetLinearDamping(0.f);
-		// 进入时速度取求解器当前值：切模式不丢轨道速度。
-		Hull->SetPhysicsLinearVelocity(CosmosVelocity);
-	}
-	else
-	{
-		Hull->SetSimulatePhysics(false);
-		Hull->SetLinearDamping(0.f);
-	}
-
-	bPhysicsDriven = bDriven;
-	return true;
-}
-
-void ASpaceshipPawn::AddCosmosForceWorldCmPerS2(const FVector& AccelerationWorldCmPerS2)
-{
-	if (!bPhysicsDriven || !Hull || !Hull->IsSimulatingPhysics())
-	{
-		return;
-	}
-
-	Hull->AddForce(AccelerationWorldCmPerS2 * Hull->GetMass(), NAME_None, /*bAccelChange=*/false);
-}
-
 
 void ASpaceshipPawn::ApplyHullMesh()
 {
@@ -254,6 +219,20 @@ void ASpaceshipPawn::OnConstruction(const FTransform& Transform)
 
 void ASpaceshipPawn::BeginPlay()
 {
+	// 必须在 Super 之前：CosmosOrbit 的 BeginPlay 会注册并绑定 Hull，刚体质量那时就要对。
+	if (Hull)
+	{
+		if (const UCosmosOrbitComponent* Orbit = FindComponentByClass<UCosmosOrbitComponent>())
+		{
+			const float MassKg = float(CosmosMass::EarthMassToSolarMass(Orbit->MassEarth)
+				* CosmosConstants::SolarMassToKilogram);
+			if (MassKg > 0.f)
+			{
+				Hull->SetMassOverrideInKg(NAME_None, MassKg, true);
+			}
+		}
+	}
+
 	Super::BeginPlay();
 
 	// 再套一次：关卡实例可能覆盖过 HullMesh，而实例的 OnConstruction 未必跑过。重复调用幂等。

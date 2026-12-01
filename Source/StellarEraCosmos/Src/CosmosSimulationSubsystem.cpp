@@ -130,18 +130,12 @@ void UCosmosSimulationSubsystem::AddBodyToSimulator(UCosmosOrbitComponent* Compo
 		State.Orientation = FQuat4d(
 			InitialRotation.X, InitialRotation.Y, InitialRotation.Z, InitialRotation.W);
 	}
-	else
-	{
-		// 行星/恒星：位移交给独立质量体，Chaos 积分；求解器只算力。
-		State.bPhysicsDriven = true;
-	}
+
+	// 天体与飞船同一条路径：位移交给根组件刚体，Chaos 积分；求解器只算力。
+	State.bPhysicsDriven = true;
 
 	Component->SimulatorIndex = Simulator.AddBody(State);
-
-	if (!Cast<ICosmosBody>(BodyActor))
-	{
-		BindPhysicsBody(Component, BodyActor);
-	}
+	BindPhysicsBody(Component, BodyActor);
 }
 
 void UCosmosSimulationSubsystem::BindPhysicsBody(UCosmosOrbitComponent* Component, AActor* Actor)
@@ -261,18 +255,11 @@ void UCosmosSimulationSubsystem::SyncPhysicsDrivenBodies()
 			continue;
 		}
 
-		// 有独立质量体就读它；飞船没有（Actor 根就是刚体），读 Actor。
 		if (const UPrimitiveComponent* Body = State.PhysicsBody.Get())
 		{
 			State.Position = Simulator.ToGameUnitPosition(Body->GetComponentLocation());
 			State.Velocity = CosmosWorld::WorldCmPerSecondToGameVelocity(
 				FVector3d(Body->GetPhysicsLinearVelocity()), CentimetersPerAu, TimeScale);
-		}
-		else if (const ICosmosBody* Ship = Cast<ICosmosBody>(OwnerActor))
-		{
-			State.Position = Simulator.ToGameUnitPosition(OwnerActor->GetActorLocation());
-			State.Velocity = CosmosWorld::WorldCmPerSecondToGameVelocity(
-				FVector3d(OwnerActor->GetVelocity()), CentimetersPerAu, TimeScale);
 		}
 	}
 }
@@ -306,10 +293,6 @@ void UCosmosSimulationSubsystem::ApplyPhysicsForces()
 		if (UPrimitiveComponent* Body = State.PhysicsBody.Get())
 		{
 			Body->AddForce(AccelerationWorld * Body->GetMass());
-		}
-		else if (ICosmosBody* Ship = Cast<ICosmosBody>(OwnerActor))
-		{
-			Ship->AddCosmosForceWorldCmPerS2(AccelerationWorld);
 		}
 	}
 }
@@ -554,42 +537,6 @@ void UCosmosSimulationSubsystem::Tick(float DeltaTime)
 
 	// 物理驱动的体：先把上一物理步的结果读回求解器，再决定本帧模式。
 	SyncPhysicsDrivenBodies();
-
-	// 1× 才开刚体；切模式时对齐位置/速度，避免瞬移后弹开。
-	const bool bWantPhysics = FMath::IsNearlyEqual(TimeScaleMultiplier, 1.f);
-	for (UCosmosOrbitComponent* Component : Bodies)
-	{
-		AActor* OwnerActor = Component ? Component->GetOwner() : nullptr;
-		ICosmosBody* Ship = Cast<ICosmosBody>(OwnerActor);
-		if (!Ship || Component->SimulatorIndex == INDEX_NONE
-			|| Component->SimulatorIndex >= Simulator.GetNumBodies())
-		{
-			continue;
-		}
-
-		FCosmosBodyState& State = Simulator.GetBodyMutable(Component->SimulatorIndex);
-		if (bWantPhysics && !Ship->IsPhysicsDriven())
-		{
-			OwnerActor->SetActorLocation(Simulator.ToWorldLocation(State.Position), false);
-			Ship->SetCosmosVelocity(ToWorldVelocityScaled(State.Velocity));
-			const float MassKg = float(State.Mass * CosmosConstants::SolarMassToKilogram);
-			if (Ship->SetPhysicsDriven(true, MassKg))
-			{
-				State.bPhysicsDriven = true;
-				UE_LOG(LogTemp, Display, TEXT("[Ship] 刚体物理开启（质量 %.0f kg）"), MassKg);
-			}
-			else
-			{
-				UE_LOG(LogTemp, Error, TEXT("[Ship] 刚体不可用，保持求解器驱动"));
-			}
-		}
-		else if (!bWantPhysics && Ship->IsPhysicsDriven())
-		{
-			Ship->SetPhysicsDriven(false, 0.f);
-			State.bPhysicsDriven = false;
-			UE_LOG(LogTemp, Display, TEXT("[Ship] 刚体物理关闭，回求解器驱动"));
-		}
-	}
 
 	// ── 1. 时间推进：真实秒 × TimeScale = 模拟年数 ──
 	// 余量必须跨帧累积（固定步长是辛积分的前提）；单帧另设上限，加载/卡顿后不补一大段。
