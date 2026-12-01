@@ -64,7 +64,7 @@ Content/
 └── Code/               蓝图与资产，引擎路径 /Game/Code/...
     ├── Maps/           UniverseMap（唯一真实场景）/ NewMap / TestMap
     ├── Pawns/          BP_SpaceshipPawn / Character/BP_PlanetCharacter
-    ├── Planet/         BP_Celestial / BP_VoxelPlanet / BP_Star / Materials/ /
+    ├── Planet/         BP_PlanetProxy / BP_StarProxy / BP_MassProxy / BP_VoxelPlanet / BP_Star / Materials/ /
     │                   Data/DA_GeoRecipe_* / BakeCache/
     ├── Test/           测试代理蓝图
     └── Res/            GalaxyBackground / Sky / Star 背景资源
@@ -152,7 +152,8 @@ CDO 里挂 `UStarMapRigComponent` + `UStarMapInputComponent`，`CalcCamera` 转�
 - **N 体只有一个驱动**：`UCosmosSimulationSubsystem`（TickableWorldSubsystem）每帧推进求解器、把位置/速度写回 Actor、再搬运骑乘者。天体不要各自 Tick。
 - **天体的运动由自己的物理体承担**：子系统不再创建质量球，只绑定 Actor **根组件**上的物理体（代理天体的根就是 MassBody 球），读它的位置/速度、把求解器合成的合力 `AddForce` 上去，Transform 归 Chaos。根组件不模拟物理（如体素世界根组件）时退回求解器积分 + 每帧写回。初速以物理体为准，`InitialVelocityKmPerSecond` 只对退回路径生效。引擎默认线性阻尼 0.01/s 要显式清零。
 - `UCosmosOrbitComponent` **只存参数**（`MassEarth`、`InitialVelocityKmPerSecond`）；天体初态位置就是关卡里 Actor 的摆放位置。
-- `ASpaceshipPawn` **不自己位移**：只暴露推力加速度与阻尼，位移由子系统送进求解器。
+- `ASpaceshipPawn` **不自己位移**：`Hull` 常开刚体，与天体同走 `BindPhysicsBody`；只暴露推力加速度与阻尼，由求解器合成进合力。
+- 引力源质量下限 `GravitySourceMinMassEarth`（默认 1e-6 M⊕）：低于它只受吸引，判定一律走 `UCosmosOrbitComponent::IsGravitySource()`。
 - `UPlanetCharacterMovementComponent` 关掉 CMC 自带的“底座移动我”。角色**挂在行星下**（`SetRidePlanet` → `AttachToActor`），
   行星平移由附着层级带着走；`CarryRiders` 只是兜底，负责没有附着父级的 Pawn。
   登船判据用 `IsBoarded()`，**不要**用 `GetAttachParentActor() != nullptr`（骑乘时父级就是行星）。
@@ -175,7 +176,9 @@ CDO 里挂 `UStarMapRigComponent` + `UStarMapInputComponent`，`CalcCamera` 转�
 | `APlanetCharacter` / `UPlanetCharacterMovementComponent` | Character | 球面行走；重力方向喂给 CMC |
 | `ASpaceshipPawn` | Spaceship | 街机飞船；推力交给 N 体求解器 |
 | `UPlanetAtmosphereComponent` | Atmosphere | 大气壳（球外可见、球内被背面剔除） |
-| `UPlanetBodyChildComponent` / `UPlanetParamBridge` | Planet | 天体代理 `BP_Celestial` 的子 Actor 载体与参数桥：桥上的 `Kind` 逐实例选行星或恒星 |
+| `ACosmosPhysicsActor` | Cosmos | N 体物理体基类：根 `MassBody` 刚体 + `CosmosOrbit`；陨石、天体代理从它派生 |
+| `AStarProxyActor` / `APlanetProxyActor` | Cosmos | 恒星 / 行星代理（`BP_StarProxy` / `BP_PlanetProxy`），子 Actor 类型由子类 `LockKind` 锁定 |
+| `UPlanetBodyChildComponent` / `UPlanetParamBridge` | Planet | 天体代理的子 Actor 载体与参数桥；桥上 `Kind` 只读 |
 
 ## 地质调试可视化（2026-11-14）
 - 图层由阶段自己声明：`IPlanetStage::DescribeDebugLayers`（中间场经 `ExportDebugFields` 进快照 `DebugFields`，只在编辑器烘焙时保留，不进哈希）。**新阶段只注册图层，查看器不用改**；测试 `StellarEra.Planet.Geo.Debug.Registry` 会抓「阶段没登记图层」。
