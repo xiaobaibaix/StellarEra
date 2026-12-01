@@ -242,6 +242,15 @@ public:
 		meta = (DisplayName = "SunLightDriver"))
 	TObjectPtr<UPlanetSunLightComponent> SunLightDriver;
 
+#if WITH_EDITORONLY_DATA
+	/**
+	 * 仅编辑器：体素网格要等世界创建后才生成，缩略图与蓝图视口里什么都拍不到，用一颗球代替；
+	 * 体素世界一建好就隐藏。不进打包版。
+	 */
+	UPROPERTY(Transient)
+	TObjectPtr<class UStaticMeshComponent> EditorPreviewSphere;
+#endif
+
 	/** 运行期烘焙的 biome cubemap（瞬态：每次重建重烘，不落盘）。 */
 	UPROPERTY(Transient, BlueprintReadOnly)
 	TObjectPtr<UTextureCube> BiomeCubemap;

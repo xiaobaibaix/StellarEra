@@ -25,6 +25,8 @@
 #include "Components/ActorComponent.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "VoxelData/VoxelSave.h"
 #include "VoxelData/VoxelSaveUtilities.h"
 #include "VoxelTools/VoxelDataTools.h"
@@ -192,6 +194,29 @@ AVoxelPlanetActor::AVoxelPlanetActor()
 	PlanetSkyLight->SetupAttachment(RootComponent);
 
 	// 恒星灯驱动不再随类创建：代理预制体下由代理持有，独立行星在 BeginPlay 里自己补。
+
+#if WITH_EDITORONLY_DATA
+	EditorPreviewSphere = CreateEditorOnlyDefaultSubobject<UStaticMeshComponent>(TEXT("EditorPreviewSphere"));
+	if (EditorPreviewSphere)
+	{
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> PreviewSphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		static ConstructorHelpers::FObjectFinder<UMaterialInterface> PreviewSphereMaterial(
+			TEXT("/Game/Code/Planet/Surface/MI_PlanetSurface_Earth.MI_PlanetSurface_Earth"));
+		EditorPreviewSphere->SetupAttachment(RootComponent);
+		if (PreviewSphereMesh.Succeeded())
+		{
+			EditorPreviewSphere->SetStaticMesh(PreviewSphereMesh.Object);
+		}
+		if (PreviewSphereMaterial.Succeeded())
+		{
+			EditorPreviewSphere->SetMaterial(0, PreviewSphereMaterial.Object);
+		}
+		EditorPreviewSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		EditorPreviewSphere->SetCastShadow(false);
+		EditorPreviewSphere->bHiddenInGame = true;
+		EditorPreviewSphere->bIsEditorOnly = true;
+	}
+#endif
 
 	// 大气壳、矿物观察与表面编辑网格由 BP_VoxelPlanet 挂载；原生实例不带，
 	// 编辑相关调用走 FindEditGrid()，找不到就跳过。
@@ -694,6 +719,15 @@ void AVoxelPlanetActor::RebuildPlanet()
 		return;
 	}
 
+#if WITH_EDITORONLY_DATA
+	// 预览球按真实半径缩放（引擎球半径 50 cm），略小一点免得与体素地表抢深度。
+	if (EditorPreviewSphere)
+	{
+		EditorPreviewSphere->SetWorldScale3D(FVector(FMath::Max(GetSurfaceRadiusCm(), 1.f) * 0.995f / 50.f));
+		EditorPreviewSphere->SetVisibility(!IsCreated());
+	}
+#endif
+
 	// 也在这里修一次（BeginPlay / PostEditChangeProperty 入口同样可能撞上旧树），
 	// 且必须排在哈希守卫之前，否则修正会被一起吞掉。函数自带已是新树就早退。
 	RepairLegacyRootComponent();
@@ -944,6 +978,14 @@ void AVoxelPlanetActor::RebuildGeoPlanet()
 	{
 		DestroyWorld();
 	}
+
+#if WITH_EDITORONLY_DATA
+	// 马上要建体素世界：预览球让位，否则两层球面重叠。
+	if (EditorPreviewSphere)
+	{
+		EditorPreviewSphere->SetVisibility(false);
+	}
+#endif
 
 #if WITH_EDITOR
 	// 编辑器世界必须走 Toggle()：OnPreBeginPIE 拆世界后只有 Toggle 会建回来。
