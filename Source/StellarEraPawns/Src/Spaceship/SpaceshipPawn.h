@@ -364,6 +364,8 @@ public:
 	 */
 	void SetReferencePlanetVelocity(const FVector& InVelocity) override { ReferencePlanetVelocity = InVelocity; }
 
+	void GetContactProbesLocalCm(TArray<FVector>& OutProbes) const override { OutProbes = ContactProbesLocalCm; }
+
 	void SetKinematicMotion(bool bActive, const FVector& AbsoluteVelocity) override
 	{
 		bKinematicMotion = bActive;

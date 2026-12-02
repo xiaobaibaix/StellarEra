@@ -40,6 +40,9 @@ public:
 	 */
 	virtual void SetKinematicMotion(bool bActive, const FVector& AbsoluteVelocity) {}
 
+	/** 船体凸包上的接触点（Actor 本地，厘米）。挂接态下子系统拿它们对地面算穿透。 */
+	virtual void GetContactProbesLocalCm(TArray<FVector>& OutProbes) const {}
+
 	/** 玩家输入产生的推力加速度（世界空间，厘米/秒²）；带 DeltaSeconds 是为了制动按帧长收敛。 */
 	virtual FVector GetThrustAccelerationWorldCmPerS2(float DeltaSeconds) const = 0;
 

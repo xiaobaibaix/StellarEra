@@ -424,6 +424,61 @@ void UCosmosSimulationSubsystem::UpdateShipAttachments()
 	}
 }
 
+namespace CosmosShipContact
+{
+	struct FGroundPlane
+	{
+		FVector Point = FVector::ZeroVector;
+		FVector Normal = FVector::UpVector;
+		FVector Radial = FVector::UpVector;
+		double HeightAboveCm = 0.0;   // 船心到平面的有符号距离（沿径向）
+		bool bNear = false;           // 够近才建完整平面
+	};
+
+	// 地面取体素数据里真实地表：中心一点 + 两个切向偏移点拟合局部平面，不依赖碰撞区块。
+	FGroundPlane BuildGroundPlane(const AVoxelPlanetActor& Planet, const FVector& ShipLocation, double NearCm)
+	{
+		FGroundPlane Plane;
+		const FVector Center = Planet.GetActorLocation();
+		const FVector Offset = ShipLocation - Center;
+		const double Distance = Offset.Size();
+		if (Distance < 1.0)
+		{
+			return Plane;
+		}
+		Plane.Radial = Offset / Distance;
+		const auto SurfacePoint = [&](const FVector& Direction)
+		{
+			return Center + Direction * double(Planet.GetVoxelSurfaceRadiusCmAtDirection(Direction));
+		};
+		const FVector Pc = SurfacePoint(Plane.Radial);
+		Plane.Point = Pc;
+		Plane.Normal = Plane.Radial;
+		Plane.HeightAboveCm = FVector::DotProduct(ShipLocation - Pc, Plane.Radial);
+		if (Plane.HeightAboveCm > NearCm)
+		{
+			return Plane;   // 离得远，探针碰不到，省掉另外两次采样
+		}
+		Plane.bNear = true;
+
+		FVector T1, T2;
+		Plane.Radial.FindBestAxisVectors(T1, T2);
+		constexpr double Span = 3000.0;
+		const FVector Pa = SurfacePoint((Offset + T1 * Span).GetSafeNormal());
+		const FVector Pb = SurfacePoint((Offset + T2 * Span).GetSafeNormal());
+		FVector Normal = FVector::CrossProduct(Pa - Pc, Pb - Pc).GetSafeNormal();
+		if (FVector::DotProduct(Normal, Plane.Radial) < 0.0)
+		{
+			Normal = -Normal;
+		}
+		if (!Normal.IsNearlyZero())
+		{
+			Plane.Normal = Normal;
+		}
+		return Plane;
+	}
+}
+
 void UCosmosSimulationSubsystem::StepAttachedShips(const float DeltaSeconds)
 {
 	if (CentimetersPerAu <= 0.0 || TimeScale <= 0.0 || DeltaSeconds <= 0.f)
@@ -452,69 +507,143 @@ void UCosmosSimulationSubsystem::StepAttachedShips(const float DeltaSeconds)
 			- Simulator.GetBody(Attachment->PlanetSimulatorIndex).Acceleration;
 		const FVector AccelerationWorld = FVector(CosmosWorld::GameAccelerationToWorldCmPerS2(
 			GameAcceleration, CentimetersPerAu, TimeScale));
-		Attachment->RelativeVelocity += AccelerationWorld * Dt;
-
-		// 扫掠不跟其它 Pawn（角色）碰：角色站在船上时船的扫掠会判成「起始穿透」，把船推开几米，
-		// 反过来也会带飞角色。角色和船体之间的碰撞由角色自己的移动组件处理。
-		Hull->ClearMoveIgnoreActors();
-		for (TActorIterator<APawn> PawnIt(GetWorld()); PawnIt; ++PawnIt)
-		{
-			if (*PawnIt != OwnerActor)
-			{
-				Hull->IgnoreActorWhenMoving(*PawnIt, true);
-			}
-		}
-
-		const FVector Delta = Attachment->RelativeVelocity * Dt;
-		FHitResult Hit;
-		Hull->AddWorldOffset(Delta, true, &Hit, ETeleportType::None);
-
-		if (Hit.bStartPenetrating)
-		{
-			// 已嵌进地里：沿法线推出，单帧最多 5 米，别一下弹出去。
-			const double Push = FMath::Min(double(Hit.PenetrationDepth) + 0.5, 500.0);
-			Hull->AddWorldOffset(Hit.Normal * Push, false, nullptr, ETeleportType::TeleportPhysics);
-			const double IntoGround = FVector::DotProduct(Attachment->RelativeVelocity, Hit.Normal);
-			if (IntoGround < 0.0)
-			{
-				Attachment->RelativeVelocity -= IntoGround * FVector(Hit.Normal);
-			}
-		}
-		else if (Hit.bBlockingHit)
-		{
-			const FVector Normal = Hit.ImpactNormal.GetSafeNormal();
-			const FVector Remaining = Delta * (1.0 - Hit.Time);
-			const FVector Slide = Remaining - FVector::DotProduct(Remaining, Normal) * Normal;
-			if (!Slide.IsNearlyZero())
-			{
-				Hull->AddWorldOffset(Slide, true, nullptr, ETeleportType::None);
-			}
-
-			const double IntoGround = FVector::DotProduct(Attachment->RelativeVelocity, Normal);
-			if (IntoGround < 0.0)
-			{
-				// 慢速贴地不反弹，否则静止时会逐帧抖。
-				const double Restitution = FMath::Abs(IntoGround) > 300.0 ? ShipAttachedRestitution : 0.0;
-				Attachment->RelativeVelocity -= (1.0 + Restitution) * IntoGround * Normal;
-				Attachment->RelativeVelocity *= FMath::Pow(ShipAttachedGroundFriction, Dt);
-			}
-
-			// 静摩擦：压向地面的加速度够大、切向加速度又落在摩擦锥内，且已经很慢，就直接停住。
-			// 否则斜坡上重力的切向分量会让船永远缓慢下滑。
-			const double PressAccel = -FVector::DotProduct(AccelerationWorld, Normal);
-			const FVector TangentAccel = AccelerationWorld + PressAccel * Normal;
-			const FVector TangentVelocity = Attachment->RelativeVelocity
-				- FVector::DotProduct(Attachment->RelativeVelocity, Normal) * Normal;
-			if (PressAccel > 0.0 && TangentAccel.Size() <= ShipAttachedStaticFriction * PressAccel
-				&& TangentVelocity.Size() < 300.0)
-			{
-				Attachment->RelativeVelocity -= TangentVelocity;
-			}
-		}
+		// 接触：用船体探针对「地面平面」算弹簧阻尼力，合成线加速度与力矩，子步积分。
+		// 地面来自体素数据（不依赖碰撞区块是否已生成），见 CosmosShipContact。
+		IntegrateAttachedShipContact(*Component, Ship, OwnerActor, *Hull, *Attachment, AccelerationWorld, Dt);
 
 		Attachment->PlanetVelocity = Attachment->PlanetBody->GetPhysicsLinearVelocity();
 		Ship->SetKinematicMotion(true, Attachment->RelativeVelocity + Attachment->PlanetVelocity);
 	}
+}
+
+void UCosmosSimulationSubsystem::IntegrateAttachedShipContact(UCosmosOrbitComponent& Component, ICosmosBody* Ship,
+	AActor* OwnerActor, UPrimitiveComponent& Hull, FShipAttachment& Attachment,
+	const FVector& AccelerationWorld, const double Dt)
+{
+	using namespace CosmosShipContact;
+
+	AVoxelPlanetActor* Planet = Ship->GetPlanetActor();
+	TArray<FVector> Probes;
+	Ship->GetContactProbesLocalCm(Probes);
+	if (Probes.IsEmpty())
+	{
+		constexpr double R = 300.0;
+		Probes = { FVector(R, 0, 0), FVector(-R, 0, 0), FVector(0, R, 0), FVector(0, -R, 0), FVector(0, 0, R), FVector(0, 0, -R) };
+	}
+
+	const FVector StartLocation = OwnerActor->GetActorLocation();
+	const FQuat Rotation = OwnerActor->GetActorQuat();
+	FVector Location = StartLocation;
+
+	// 回转半径²（本地各轴）：按探针点分布估，I/m = 其余两轴坐标平方的均值之和。
+	FVector Gyration2 = FVector::ZeroVector;
+	for (const FVector& Probe : Probes)
+	{
+		Gyration2.X += Probe.Y * Probe.Y + Probe.Z * Probe.Z;
+		Gyration2.Y += Probe.X * Probe.X + Probe.Z * Probe.Z;
+		Gyration2.Z += Probe.X * Probe.X + Probe.Y * Probe.Y;
+	}
+	Gyration2 /= double(Probes.Num());
+	Gyration2 = Gyration2.ComponentMax(FVector(1.0e4));
+
+	const FGroundPlane Plane = Planet ? BuildGroundPlane(*Planet, Location, 15000.0) : FGroundPlane();
+	FCosmosBodyState& Body = Simulator.GetBodyMutable(Component.SimulatorIndex);
+	FVector AngularVelocity = FVector(Body.AngularVelocity) * TimeScale;
+
+	int32 LastContactCount = 0;
+	constexpr int32 SubSteps = 4;
+	const double SubDt = Dt / SubSteps;
+	const double Stiffness = ShipContactFrequency * ShipContactFrequency;
+	const double Damping = 2.0 * ShipContactDampingRatio * ShipContactFrequency;
+
+	for (int32 SubStep = 0; SubStep < SubSteps; ++SubStep)
+	{
+		FVector ContactAcceleration = FVector::ZeroVector;
+		FVector ContactTorque = FVector::ZeroVector;
+		int32 ContactCount = 0;
+
+		if (Plane.bNear)
+		{
+			for (const FVector& Local : Probes)
+			{
+				const FVector Arm = Rotation.RotateVector(Local);
+				const double Penetration = FMath::Min(
+					FVector::DotProduct(Plane.Point - (Location + Arm), Plane.Normal), 2000.0);
+				if (Penetration <= 0.0)
+				{
+					continue;
+				}
+
+				const FVector PointVelocity = Attachment.RelativeVelocity + FVector::CrossProduct(AngularVelocity, Arm);
+				const double NormalSpeed = FVector::DotProduct(PointVelocity, Plane.Normal);
+				const FVector TangentVelocity = PointVelocity - NormalSpeed * Plane.Normal;
+
+				// 只推不吸：弹簧 + 阻尼的合力小于 0 时不作用；上限约 100 g 防止爆。
+				const double NormalAccel = FMath::Clamp(Stiffness * Penetration - Damping * NormalSpeed, 0.0, 1.0e5);
+				FVector PointAcceleration = NormalAccel * Plane.Normal;
+
+				// 库仑摩擦，且一个子步内最多把切向速度刹到 0，不会反向。
+				const double TangentSpeed = TangentVelocity.Size();
+				if (TangentSpeed > 1.0e-3)
+				{
+					PointAcceleration -= (TangentVelocity / TangentSpeed)
+						* FMath::Min(ShipContactFriction * NormalAccel, TangentSpeed / SubDt);
+				}
+
+				ContactAcceleration += PointAcceleration;
+				ContactTorque += FVector::CrossProduct(Arm, PointAcceleration);
+				++ContactCount;
+			}
+		}
+
+		if (ContactCount > 0)
+		{
+			// 按接触点数取平均：平底落地和一个角着地都是同一根弹簧的刚度，力矩靠力臂区分。
+			ContactAcceleration /= double(ContactCount);
+			ContactTorque /= double(ContactCount);
+			const FVector LocalTorque = Rotation.UnrotateVector(ContactTorque);
+			const FVector LocalAlpha(
+				LocalTorque.X / Gyration2.X, LocalTorque.Y / Gyration2.Y, LocalTorque.Z / Gyration2.Z);
+			AngularVelocity += Rotation.RotateVector(LocalAlpha) * SubDt;
+		}
+
+		Attachment.RelativeVelocity += (AccelerationWorld + ContactAcceleration) * SubDt;
+		Location += Attachment.RelativeVelocity * SubDt;
+
+		// 休眠：至少三点着地、受力基本平衡（没在推）、线速度与角速度都很小，就直接停住，
+		// 否则弹簧里残留的微小能量会让船在地上一直缓慢蠕动、慢慢转。
+		if (ContactCount >= 3
+			&& (AccelerationWorld + ContactAcceleration).Size() < 50.0
+			&& Attachment.RelativeVelocity.Size() < 20.0
+			&& AngularVelocity.Size() < 0.03)
+		{
+			Attachment.RelativeVelocity = FVector::ZeroVector;
+			AngularVelocity = FVector::ZeroVector;
+		}
+		LastContactCount = ContactCount;
+	}
+	Attachment.bInContact = LastContactCount > 0;
+
+	if (CosmosContactLog::CVarShipContactLog.GetValueOnGameThread() >= 1)
+	{
+		static double LastLogSeconds = 0.0;
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastLogSeconds > 0.5)
+		{
+			LastLogSeconds = Now;
+			const FVector ShipUp = Rotation.GetUpVector();
+			UE_LOG(LogTemp, Display,
+				TEXT("[ShipContact] contacts=%d groundTilt=%.1fdeg shipUpVsGround=%.1fdeg speed=%.1f cm/s angSpeed=%.2f deg/s height=%.0f cm near=%d"),
+				LastContactCount,
+				FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Plane.Normal, Plane.Radial), -1.0, 1.0))),
+				FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ShipUp, Plane.Normal), -1.0, 1.0))),
+				Attachment.RelativeVelocity.Size(), FMath::RadiansToDegrees(AngularVelocity.Size()),
+				Plane.HeightAboveCm, Plane.bNear ? 1 : 0);
+		}
+	}
+
+	Hull.AddWorldOffset(Location - StartLocation, false, nullptr, ETeleportType::None);
+	Body.AngularVelocity = FVector3d(AngularVelocity / TimeScale);
 }
 
 void UCosmosSimulationSubsystem::ApplyPhysicsForces()
@@ -630,7 +759,10 @@ void UCosmosSimulationSubsystem::ApplyControlledBodyForces(float DeltaSeconds)
 			/ (TimeScale * TimeScale);
 
 		// 角阻尼同 LinearDamping：τ 是真实秒，求解器的时间单位是模拟年。
-		Body.AngularDamping = double(Ship->GetAngularDampingPerSecond()) / TimeScale;
+		const FShipAttachment* ContactState = ShipAttachments.Find(Component->GetOwner());
+		const double ContactDampingScale =
+			(ContactState && ContactState->bAttached && ContactState->bInContact) ? ShipContactAngularDampingScale : 1.0;
+		Body.AngularDamping = double(Ship->GetAngularDampingPerSecond()) / TimeScale * ContactDampingScale;
 
 		bHasForcedBodies |= !Body.ExternalAcceleration.IsNearlyZero()
 			|| !Body.ExternalAngularAcceleration.IsNearlyZero()

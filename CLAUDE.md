@@ -152,7 +152,7 @@ CDO 里挂 `UStarMapRigComponent` + `UStarMapInputComponent`，`CalcCamera` 转�
 - **N 体只有一个驱动**：`UCosmosSimulationSubsystem`（TickableWorldSubsystem）每帧推进求解器、把位置/速度写回 Actor、再搬运骑乘者。天体不要各自 Tick。
 - **天体的运动由自己的物理体承担**：子系统不再创建质量球，只绑定 Actor **根组件**上的物理体（代理天体的根就是 MassBody 球），读它的位置/速度、把求解器合成的合力 `AddForce` 上去，Transform 归 Chaos。根组件不模拟物理（如体素世界根组件）时退回求解器积分 + 每帧写回。初速以物理体为准，`InitialVelocityKmPerSecond` 只对退回路径生效。引擎默认线性阻尼 0.01/s 要显式清零。
 - `UCosmosOrbitComponent` **只存参数**（`MassEarth`、`InitialVelocityKmPerSecond`）；天体初态位置就是关卡里 Actor 的摆放位置。
-- `ASpaceshipPawn` **不自己位移**：`Hull` 常开刚体，与天体同走 `BindPhysicsBody`；只暴露推力加速度（无线性阻尼、无巡航开关），由求解器合成进合力；Hull 限制了最大穿透恢复速度；离地 < 5 km（`ShipAttachEnterAltitudeCm`）时飞船挂到行星上、关刚体，由子系统按行星参考系积分并扫掠碰撞（体素区块在 Chaos 里是运动学体，速度按上一帧位移估，刚体飞船会被踢飞），> 8 km 解除并恢复刚体。
+- `ASpaceshipPawn` **不自己位移**：`Hull` 常开刚体，与天体同走 `BindPhysicsBody`；只暴露推力加速度（无线性阻尼、无巡航开关），由求解器合成进合力；Hull 限制了最大穿透恢复速度；离地 < 5 km（`ShipAttachEnterAltitudeCm`）时飞船挂到行星上、关刚体，由子系统按行星参考系积分，船体凸包探针对体素数据拟合的局部地面平面算弹簧阻尼接触（含摩擦、力矩、休眠，不依赖碰撞区块；体素区块在 Chaos 里是运动学体，速度按上一帧位移估，刚体飞船会被踢飞），> 8 km 解除并恢复刚体。
 - 引力源质量下限 `GravitySourceMinMassEarth`（默认 1e-6 M⊕）：低于它只受吸引，判定一律走 `UCosmosOrbitComponent::IsGravitySource()`。
 - `UPlanetCharacterMovementComponent` 关掉 CMC 自带的“底座移动我”。角色**挂在行星下**（`SetRidePlanet` → `AttachToActor`），
   行星平移由附着层级带着走；`CarryRiders` 只是兜底，负责没有附着父级的 Pawn。

@@ -9,6 +9,7 @@
 
 class UCosmosOrbitComponent;
 class UPrimitiveComponent;
+class ICosmosBody;
 
 /**
  * N 体引力的唯一驱动（WorldSubsystem 单例，不占 GameMode 槽位）。每帧按固定顺序走完，
@@ -193,17 +194,21 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
 	double ShipAttachExitAltitudeCm = 800000.0;
 
-	/** 挂接状态下撞地的反弹系数（0 = 完全不弹）。 */
-	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0", ClampMax = "1"))
-	double ShipAttachedRestitution = 0.1;
+	/** 挂接飞船接触弹簧的固有角频率（rad/s）。越大越硬，落地下沉越浅，但子步要更细才稳。 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "1"))
+	double ShipContactFrequency = 40.0;
 
-	/** 挂接状态下的静摩擦系数：切向加速度不超过 系数 × 压向地面的加速度、且切向速度很小，就直接停住不滑。 */
+	/** 接触阻尼比。1 = 临界阻尼不反弹，小于 1 会弹几下。 */
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
-	double ShipAttachedStaticFriction = 0.8;
+	double ShipContactDampingRatio = 1.0;
 
-	/** 挂接状态下贴地时切向速度每秒保留的比例（0 = 立刻停，1 = 无摩擦）。 */
+	/** 着地时飞船角阻尼的缩放（1 = 不变）。飞船平时的角阻尼很大，着地翻倒要小得多才像刚体。 */
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0", ClampMax = "1"))
-	double ShipAttachedGroundFriction = 0.2;
+	double ShipContactAngularDampingScale = 0.15;
+
+	/** 接触库仑摩擦系数。 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
+	double ShipContactFriction = 0.8;
 
 	/** 诊断日志间隔（秒）。设 0 关闭。 */
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Debug")
@@ -236,8 +241,14 @@ private:
 		int32 PlanetSimulatorIndex = INDEX_NONE;
 		FVector RelativeVelocity = FVector::ZeroVector;
 		FVector PlanetVelocity = FVector::ZeroVector;
+		/** 上一帧有接触点着地：此时降低角阻尼，翻倒才不会像泡在油里。 */
+		bool bInContact = false;
 	};
 	TMap<TWeakObjectPtr<AActor>, FShipAttachment> ShipAttachments;
+
+	/** 挂接飞船的一帧积分：重力/推力等加速度 + 探针对地面平面的弹簧阻尼接触（含摩擦与力矩），子步推进位置、速度、角速度。 */
+	void IntegrateAttachedShipContact(UCosmosOrbitComponent& Component, ICosmosBody* Ship, AActor* OwnerActor,
+		UPrimitiveComponent& Hull, FShipAttachment& Attachment, const FVector& AccelerationWorld, double Dt);
 
 	/** 把求解器合成的加速度换算成力，加到各物理体/质量体上。 */
 	void ApplyPhysicsForces();
