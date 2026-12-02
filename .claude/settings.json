@@ -2,7 +2,9 @@
   "permissions": {
     "allow": [
       "WebSearch",
-      "mcp__unreal-mcp__execute_python_code"
+      "mcp__unreal-mcp__execute_python_code",
+      "Bash(powershell.exe -NoProfile -Command 'Get-Process | Where-Object { $_.ProcessName -match '\\\\''UnrealEditor'\\\\'' } | Select Id,ProcessName,SessionId')",
+      "Read(//c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/**)"
     ]
   },
   "worktree": {
