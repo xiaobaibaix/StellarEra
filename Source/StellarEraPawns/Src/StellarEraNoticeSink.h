@@ -14,7 +14,7 @@ class UStellarEraNoticeSink : public UInterface
 };
 
 /**
- * 一条转瞬即逝的屏幕提示（"巡航：开" / "飞船调试视角：关"）。
+ * 一条转瞬即逝的屏幕提示（"飞船调试视角：关"）。
  * HUD 在 UI 模块（Pawns 的上游），Pawn 只能从
  * `GetController<APlayerController>()->GetHUD()` 取到再 Cast 成接口。
  * 拿不到就静默跳过 —— 提示是锦上添花，不该影响控制逻辑。

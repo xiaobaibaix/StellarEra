@@ -410,7 +410,6 @@ void AStellarEraHUD::DrawStatusPanel(const FSpaceshipStatus& Status, const float
 		FString::Printf(TEXT("推力上限  %.2f km/s²"), Status.MaxThrustAccelerationKmPerS2),
 		FString::Printf(TEXT("推力      %s"), *ThrustLabel),
 		FString::Printf(TEXT("加速      %s"), Status.bBoosting ? TEXT("ON") : TEXT("OFF")),
-		FString::Printf(TEXT("巡航      %s"), Status.bPreserveVelocity ? TEXT("开") : TEXT("关")),
 		FString::Printf(TEXT("落地      %s"), Status.bLanded ? TEXT("是") : TEXT("否")),
 		AtmosphereLine,
 	};

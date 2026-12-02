@@ -37,9 +37,6 @@ public:
 	/** 玩家输入产生的推力加速度（世界空间，厘米/秒²）；带 DeltaSeconds 是为了制动按帧长收敛。 */
 	virtual FVector GetThrustAccelerationWorldCmPerS2(float DeltaSeconds) const = 0;
 
-	/** 阻尼时间常数（秒）；<= 0 表示不加阻尼。 */
-	virtual float GetDampingTime() const = 0;
-
 	/**
 	 * 本帧要施加的世界系角加速度（rad/s²）。**有副作用**：读走并清零待发冲量，
 	 * 所以一帧只能调一次，且只能在真正会推进的帧里调。

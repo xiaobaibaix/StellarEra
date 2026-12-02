@@ -50,7 +50,6 @@ void USpaceshipInputComponent::Bind(UInputComponent* PlayerInputComponent)
 	EnhancedInput->BindAction(Input.Boost, ETriggerEvent::Completed, this, &USpaceshipInputComponent::OnBoostCompleted);
 
 	// 只绑 Started：按住不放只切一次，不会随按键重复翻转状态。Tab / B 同理。
-	EnhancedInput->BindAction(Input.Cruise, ETriggerEvent::Started, this, &USpaceshipInputComponent::OnCruiseToggle);
 	EnhancedInput->BindAction(Input.FreeLookToggle, ETriggerEvent::Started, this, &USpaceshipInputComponent::OnFreeLookToggle);
 	EnhancedInput->BindAction(Input.LookActivate, ETriggerEvent::Started, this, &USpaceshipInputComponent::OnLookRightStarted);
 	EnhancedInput->BindAction(Input.LookActivate, ETriggerEvent::Completed, this, &USpaceshipInputComponent::OnLookRightCompleted);
@@ -138,20 +137,6 @@ void USpaceshipInputComponent::OnBoostCompleted(const FInputActionValue& Value)
 	}
 
 	Pawn->SetBoost(false);
-}
-
-void USpaceshipInputComponent::OnCruiseToggle(const FInputActionValue& Value)
-{
-	ASpaceshipPawn* Pawn = GetPawn();
-	if (!Pawn)
-	{
-		return;
-	}
-
-	Pawn->TogglePreserveVelocity();
-
-	// 切换在画面上不留痕迹，不提示的话玩家只能靠"好像还在飞"来猜按没按到。
-	ShowNotice(Pawn->IsPreserveVelocity() ? TEXT("巡航：开") : TEXT("巡航：关"));
 }
 
 void USpaceshipInputComponent::OnFreeLookToggle(const FInputActionValue& Value)

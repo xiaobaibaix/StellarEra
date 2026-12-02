@@ -100,6 +100,15 @@ void UPlanetBodyChildComponent::OnRegister()
 		SetChildActorClass(BodyClass);
 	}
 	Super::OnRegister();
+
+#if WITH_EDITOR
+	// 关卡加载时子 Actor 来自存档，不走 CreateChildActor 的定制回调，没人触发 RebuildPlanet，
+	// 行星停在「没建世界」。下一帧补一次（内部按哈希与 IsCreated 守卫，重复无害）。
+	if (const UWorld* World = GetWorld(); World && World->WorldType == EWorldType::Editor && GetOwner())
+	{
+		PlanetBodyChildPrivate::ApplyBridgeNextTick(GetOwner(), GetFName());
+	}
+#endif
 }
 
 UClass* UPlanetBodyChildComponent::GetBodyClass() const

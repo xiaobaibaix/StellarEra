@@ -33,7 +33,7 @@ public:
 	/** 大气阻力：海平面、1 km/s 时的减速度（km/s²），0 = 关闭。a = 本值 × ρ(h) × (v/1 km/s)²，
 	 *  终端速度 ≈ √(g / 本值) km/s；ρ(h)=exp(−h/标高)，壳顶以上为 0。总开关见 bAtmosphereEnabled。 */
 	UPROPERTY(EditAnywhere, Category = "StellarEra|Atmosphere", meta = (ClampMin = "0.0"))
-	float DragAccelerationAtKmPerSecond = 10.0f;
+	float DragAccelerationAtKmPerSecond = 1.0f;
 
 	/** 太阳辐照度的线性 RGB 倍率。材质只算单次散射、瑞利相位在 90° 只有 3/(16π)，物理量级累积值约 0.01，
 	 *  14 是这个差额的补偿系数，不是太阳真亮了 14 倍。调亮度改这里或材质实例，别改 RayleighBeta。 */

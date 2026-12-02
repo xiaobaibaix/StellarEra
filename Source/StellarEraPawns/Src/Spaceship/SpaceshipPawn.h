@@ -57,9 +57,6 @@ struct FSpaceshipStatus
 	/** Shift 是否按下。 */
 	bool bBoosting = false;
 
-	/** 巡航（速度保持）是否开启。 */
-	bool bPreserveVelocity = false;
-
 	/** 是否判定为已落地。 */
 	bool bLanded = false;
 
@@ -134,7 +131,7 @@ public:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	/** 键鼠输入。回调与输入状态都在组件里，本类只负责转发绑定。 */
-	UPROPERTY(VisibleAnywhere, Category = "Input")
+	UPROPERTY(BlueprintReadOnly, Category = "Input")
 	TObjectPtr<USpaceshipInputComponent> PlayerInput;
 
 	//~ Begin IVoxelViewpointInvokers Interface
@@ -235,15 +232,6 @@ public:
 
 	/** 星图模式是否激活（子系统标志）。 */
 	bool IsStarMapActive() const;
-
-	/**
-	 * 巡航开关（C）。开 = 关掉阻尼、速度不再衰减，但**推力照给**（否则到不了圆
-	 * 轨道速度）；关 = 有阻尼，松手按 τ 停下。只翻转不接收目标值。
-	 */
-	void TogglePreserveVelocity();
-
-	/** 巡航（速度保持）是否开启。 */
-	bool IsPreserveVelocity() const { return bPreserveVelocity; }
 
 	/**
 	 * 切换飞船调试视角（B 键）：船心画落地检测球的线框（命中地面变绿、悬空橙色，
@@ -361,17 +349,11 @@ public:
 	float GetAtmosphereDensityRatio() const;
 
 	/**
-	 * 本帧的大气阻力加速度（世界厘米/秒²）。系数从参考行星的大气组件读，与巡航
-	 * 开关、速度上限无关。按**相对参考行星**的速度算 —— 大气随行星平移，贴着一颗
+	 * 本帧的大气阻力加速度（世界厘米/秒²）。系数从参考行星的大气组件读，与速度上限无关。
+	 * 按**相对参考行星**的速度算 —— 大气随行星平移，贴着一颗
 	 * 公转中的行星静止时不该有迎面风。
 	 */
 	FVector GetAtmosphereDragAccelerationWorldCmPerS2() const;
-
-	/**
-	 * 阻尼时间常数（秒），0 = 不阻尼。巡航开着就是 0（只关阻尼、推力照给）；
-	 * 有阻尼时速度收敛到「推力 × 本值」，这就是极速的来源。
-	 */
-	float GetDampingTime() const override;
 
 	/** 由 UCosmosSimulationSubsystem 在写回位置时一并写入的**求解器速度**（厘米/秒）。 */
 	void SetCosmosVelocity(const FVector& InVelocity) override { CosmosVelocity = InVelocity; }
@@ -416,7 +398,7 @@ protected:
 	 * 并重建整棵八叉树。登船后必须由它接管，否则角色调用器一关，行星就停在最粗 LOD。
 	 * VisibleAnywhere 是为了在关卡实例里直接调范围；代价是插件几十个分类会并进细节面板。
 	 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spaceship")
+	UPROPERTY(BlueprintReadOnly, Category = "Spaceship")
 	TObjectPtr<UVoxelInvokerWithPredictionComponent> VoxelInvoker;
 
 	/**
@@ -424,10 +406,10 @@ protected:
 	 * 8 公里粗块会在高速飞行时横穿地形（「大片白幕」）。只做 LOD：碰撞交给细气泡，
 	 * 碰撞细分不看 LODToSet，600 米盒子会请求约 5.5e4 个区块，足以顶爆显存。
 	 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spaceship")
+	UPROPERTY(BlueprintReadOnly, Category = "Spaceship")
 	TObjectPtr<UVoxelInvokerWithPredictionComponent> VoxelInvokerLOD3;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spaceship")
+	UPROPERTY(BlueprintReadOnly, Category = "Spaceship")
 	TObjectPtr<UVoxelInvokerWithPredictionComponent> VoxelInvokerLOD5;
 
 	/**
@@ -435,7 +417,7 @@ protected:
 	 * 没有它 1 公里处一步跨 3 级，块边界在地表上是笔直硬接缝。范围 ±10 公里是为了
 	 * 盖住 20 公里半径星的地平线（约 6.4 公里）。只做 LOD，碰撞照旧交给细气泡。
 	 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spaceship")
+	UPROPERTY(BlueprintReadOnly, Category = "Spaceship")
 	TObjectPtr<UVoxelInvokerWithPredictionComponent> VoxelInvokerLOD6;
 
 	/**
@@ -443,27 +425,27 @@ protected:
 	 * 视口里拖 Gizmo。它同时是根组件和碰撞体（形状取网格 Simple Collision）。C++ 只在
 	 * 构造期塞一个立方体兜底，之后不写任何变换 —— 写了会冲掉蓝图里调好的值。
 	 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spaceship")
+	UPROPERTY(BlueprintReadOnly, Category = "Spaceship")
 	TObjectPtr<UStaticMeshComponent> Hull;
 
 	/** BuildContactProbes 的结果缓存（Actor 本地，厘米）；为空时求解器退回兜底球。 */
 	TArray<FVector> ContactProbesLocalCm;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	UPROPERTY(BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<USpringArmComponent> SpringArm;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	UPROPERTY(BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> Camera;
 
 	/** 星图的键鼠输入：本 Pawn 上只借它绑 M，其余回调空转。 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "StarMap")
+	UPROPERTY(BlueprintReadOnly, Category = "StarMap")
 	TObjectPtr<UStarMapInputComponent> StarMapInput;
 
 	/**
 	 * B 键调试视角的落地检测球（线框）。单独做成组件是为了 tick 顺序：它跑在
 	 * TG_PostUpdateWork，即求解器写回位置之后；放在本 Actor 的 Tick 里会落后一帧。
 	 */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Spaceship|Debug")
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Spaceship|Debug")
 	TObjectPtr<ULandingDebugSphereComponent> LandingDebugSphere;
 
 	/**
@@ -551,8 +533,8 @@ protected:
 
 	/**
 	 * 主推力加速度（**km/s²**，世界层），默认 120 km/s² = 1.2e7 厘米/秒²。是游戏手感值，
-	 * 必须大于当地重力（G·M/r²），否则升不起来。极速 = 本值 × DampingTime = 1.2 km/s
-	 * （世界速度，HUD 显示的就是它）。换算只有本类内一行 ×1e5，不走 CosmosUnits。
+	 * 必须大于当地重力（G·M/r²），否则升不起来。
+	 * 速度没有阻尼上限，只受 MaxSpeed / BoostMaxSpeed 与大气阻力限制。换算只有本类内一行 ×1e5，不走 CosmosUnits。
 	 */
 	UPROPERTY(EditAnywhere, Category = "Spaceship|Thrust",
 		meta = (DisplayName = "推力加速度（km/s²，世界）"))
@@ -561,15 +543,6 @@ protected:
 	/** 按 Shift 时乘在 ThrustAccelerationKmPerS2 上的倍数。松开即回到 1。 */
 	UPROPERTY(EditAnywhere, Category = "Spaceship|Thrust")
 	float BoostMultiplier = 3.0f;
-
-	/**
-	 * 阻尼时间常数 τ（秒）：a_damp = −v/τ，速度收敛到「推力 × τ」。求解器时间单位是
-	 * 模拟年，换算在 UCosmosSimulationSubsystem::ApplyControlledBodyForces 做。0.01 是
-	 * 「有惯性感」与「世界跟得上」的折中 —— τ 再大极速上千 km/s，体素范围要跟着涨。
-	 */
-	UPROPERTY(EditAnywhere, Category = "Spaceship|Thrust",
-		meta = (DisplayName = "阻尼时间（秒）"))
-	float DampingTime = 0.01f;
 
 	/**
 	 * 速度上限（**世界 km/s**，0 = 不限），只在没按 Shift 时生效；比的是**相对参考行星**
@@ -583,8 +556,7 @@ protected:
 
 	/**
 	 * Shift 加速时的速度上限（**世界 km/s**，0 = 不限），与上面相互独立、衰减规则相同。
-	 * 默认 24（W 的 2 倍）：巡航关着时 Shift 的阻尼极速只有 3.6 km/s，本值不起作用；
-	 * 巡航开着才靠它让 Shift 比 W 快。调高后高速时体素地形更追不上。
+	 * 默认 24（W 的 2 倍）。调高后高速时体素地形更追不上。
 	 */
 	UPROPERTY(EditAnywhere, Category = "Spaceship|Thrust",
 		meta = (DisplayName = "加速速度上限（km/s，世界）", ClampMin = "0"))
@@ -597,14 +569,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Spaceship|Atmosphere",
 		meta = (DisplayName = "MaxAtmosphereDragAccelerationKmPerS2", ClampMin = "0"))
 	float MaxAtmosphereDragAccelerationKmPerS2 = 2.0f;
-
-	/**
-	 * 巡航开关。开 = 关掉阻尼（速度保持，但**推力照给**，否则到不了圆轨道速度）；
-	 * 关 = 有阻尼，松手按 τ 衰减停下。关掉阻尼后走纯引力测地线，行星引力照样作用，
-	 * 所以只能悬停或绕圈，停不下来。细节面板改的是初始状态，运行时按 Tab 切换。
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spaceship|Thrust")
-	bool bPreserveVelocity = false;
 
 	/**
 	 * B 键调试视角开关：显示落地检测球与引力合力箭头。Transient：只是运行期状态，
@@ -775,6 +739,12 @@ private:
 
 	/** 最细那一档 LOD 是否因每帧位移过大被关掉（只剩 LOD3/5/6）。 */
 	bool bVoxelInvokerFineLODSuspended = false;
+
+	/** 飞船离地表太高、四档调用器的盒子都碰不到地形时整体关掉（LODRange 置 0）。 */
+	bool bVoxelInvokersAltitudeSuspended = false;
+
+	/** 关掉前四档的 LODRange（细档、LOD3/5/6），恢复时写回；实例值可能与构造默认不同。 */
+	float SavedInvokerLODRanges[4] = {0.f, 0.f, 0.f, 0.f};
 
 	/** 距下次允许切换调用器还剩多少秒（回差之外的时间闸）。 */
 	float VoxelInvokerToggleTimer = 0.f;

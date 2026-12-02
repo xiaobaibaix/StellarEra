@@ -36,6 +36,7 @@ namespace
 	// 最细一档的 LOD 范围（80 米）。开关这一档时只改范围、不翻 bUseForLOD，见
 	// SetVoxelInvokerFineLODEnabled。
 	constexpr float ShipFineLODRangeCm = 8000.f;
+	constexpr float MaxDepenetrationSpeedCmPerSecond = 500.f;
 
 	/**
 	 * 1 千米 = 1e5 厘米。写成本地常数而不是用 Cosmos 的换算函数：本模块只依赖 Planet，
@@ -66,6 +67,8 @@ ASpaceshipPawn::ASpaceshipPawn()
 	Hull->SetLinearDamping(0.f);
 	Hull->SetAngularDamping(0.f);
 	Hull->SetUseCCD(true);
+	// 碰撞区块晚于飞船生成时飞船会嵌进地里，默认穿透恢复速度不设限，一帧能把它推出几 km/s（实测 4 km/s）。
+	Hull->BodyInstance.SetMaxDepenetrationVelocity(MaxDepenetrationSpeedCmPerSecond);
 
 	// C++ 只给一个引擎立方体兜底，让裸放的 ASpaceshipPawn 不至于隐形。真实模型归子蓝图：
 	// 换模型用 HullMesh，摆变换在蓝图视口里拖 Hull。这里不能写项目资产路径 —— 构造函数
@@ -109,7 +112,7 @@ ASpaceshipPawn::ASpaceshipPawn()
 	VoxelInvokerLOD3->SetupAttachment(Hull);
 	VoxelInvokerLOD3->bUseForLOD = true;
 	VoxelInvokerLOD3->LODToSet = 3;
-	VoxelInvokerLOD3->LODRange = 30000.f;
+	VoxelInvokerLOD3->LODRange = 40000.f;
 	VoxelInvokerLOD3->bUseForCollisions = false;
 	VoxelInvokerLOD3->bUseForNavmesh = false;
 	VoxelInvokerLOD3->bUseForEvents = false;
@@ -121,7 +124,7 @@ ASpaceshipPawn::ASpaceshipPawn()
 	VoxelInvokerLOD5->SetupAttachment(Hull);
 	VoxelInvokerLOD5->bUseForLOD = true;
 	VoxelInvokerLOD5->LODToSet = 5;
-	VoxelInvokerLOD5->LODRange = 100000.f;
+	VoxelInvokerLOD5->LODRange = 150000.f;
 	VoxelInvokerLOD5->bUseForCollisions = false;
 	VoxelInvokerLOD5->bUseForNavmesh = false;
 	VoxelInvokerLOD5->bUseForEvents = false;
@@ -135,7 +138,7 @@ ASpaceshipPawn::ASpaceshipPawn()
 	VoxelInvokerLOD6->SetupAttachment(Hull);
 	VoxelInvokerLOD6->bUseForLOD = true;
 	VoxelInvokerLOD6->LODToSet = 6;
-	VoxelInvokerLOD6->LODRange = 1000000.f;
+	VoxelInvokerLOD6->LODRange = 400000.f;
 	VoxelInvokerLOD6->bUseForCollisions = false;
 	VoxelInvokerLOD6->bUseForNavmesh = false;
 	VoxelInvokerLOD6->bUseForEvents = false;
@@ -331,6 +334,10 @@ void ASpaceshipPawn::SetVoxelInvokerFineLODEnabled(const bool bEnabled)
 	// 翻 bUseForLOD 会让 LOD 管理器立刻重排整棵渲染八叉树（本关实测一次约 12 s），
 	// 高速时每 0.5 s 翻一次就永远收敛不了。改范围不在那份变更检查里：飞船一直在动，
 	// 下一次位置触发的 LOD 更新自然带上新范围。范围 0 = 单点盒，等效关掉这一档。
+	if (bVoxelInvokersAltitudeSuspended)
+	{
+		return;
+	}
 	VoxelInvoker->LODRange = bEnabled ? ShipFineLODRangeCm : 0.f;
 }
 
@@ -450,6 +457,37 @@ void ASpaceshipPawn::Tick(float DeltaSeconds)
 		}
 	}
 
+	// 高度门控：盒子是按范围细分的，不看盒子里有没有地形。离地表远时四档盒子里全是空气，
+	// 却照样排上万个空块的生成任务（HUD 的 Mesh tasks 常驻 2 万+）。改 LODRange 不触发整树重排。
+	if (SamplePlanet && VoxelInvoker && VoxelInvokerLOD3 && VoxelInvokerLOD5 && VoxelInvokerLOD6)
+	{
+		UVoxelSimpleInvokerComponent* const Invokers[4] = {VoxelInvoker, VoxelInvokerLOD3, VoxelInvokerLOD5, VoxelInvokerLOD6};
+		const FVector ToShip = ShipLocation - PlanetLocation;
+		const float AltitudeCm = ToShip.Size() - SamplePlanet->GetVoxelSurfaceRadiusCmAtDirection(ToShip.GetSafeNormal());
+		const float OuterRange = bVoxelInvokersAltitudeSuspended
+			? SavedInvokerLODRanges[3] : VoxelInvokerLOD6->LODRange;
+
+		if (!bVoxelInvokersAltitudeSuspended && AltitudeCm > OuterRange * 2.f && OuterRange > 0.f)
+		{
+			bVoxelInvokersAltitudeSuspended = true;
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				SavedInvokerLODRanges[Index] = Invokers[Index]->LODRange;
+				Invokers[Index]->LODRange = 0.f;
+			}
+			UE_LOG(LogTemp, Display, TEXT("[Ship] 离地 %.1f km，体素调用器暂停"), AltitudeCm / CentimetersPerKilometer);
+		}
+		else if (bVoxelInvokersAltitudeSuspended && AltitudeCm < OuterRange * 1.5f)
+		{
+			bVoxelInvokersAltitudeSuspended = false;
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				Invokers[Index]->LODRange = (Index == 0 && bVoxelInvokerFineLODSuspended) ? 0.f : SavedInvokerLODRanges[Index];
+			}
+			UE_LOG(LogTemp, Display, TEXT("[Ship] 离地 %.1f km，体素调用器恢复"), AltitudeCm / CentimetersPerKilometer);
+		}
+	}
+
 	// 采样每帧都更新，冷却期间也一样，否则冷却结束后的第一帧会把 0.5 秒位移当成一帧。
 	LastVoxelInvokerShipLocation = ShipLocation;
 	LastVoxelInvokerPlanetLocation = PlanetLocation;
@@ -465,7 +503,7 @@ void ASpaceshipPawn::Tick(float DeltaSeconds)
 	// AutoLevelSpeed 与 GetAutoLevelUp() 保留但都没有消费者。
 
 	// --- 4. 推力 ---
-	// 推力不在这里施加：本类只暴露「想施加多少」（GetThrustAcceleration / GetDampingTime），
+	// 推力不在这里施加：本类只暴露「想施加多少」（GetThrustAcceleration），
 	// 由 UCosmosSimulationSubsystem 每帧读走并写进求解器。
 
 	// --- 5. 按 W 时相机后缩 ---
@@ -641,11 +679,6 @@ void ASpaceshipPawn::AddZoom(float Value)
 	TargetZoomOffset = FMath::Clamp(TargetZoomOffset - Value * ZoomStep, MinOffset, MaxOffset);
 }
 
-void ASpaceshipPawn::TogglePreserveVelocity()
-{
-	bPreserveVelocity = !bPreserveVelocity;
-}
-
 void ASpaceshipPawn::ToggleDebugViewMode()
 {
 	bDebugViewMode = !bDebugViewMode;
@@ -669,28 +702,11 @@ FSpaceshipStatus ASpaceshipPawn::GetStatus() const
 	Status.RelativeSpeedKmPerSecond = GetRelativeVelocity().Size() / CentimetersPerKilometer / WorldToPhysical;
 	Status.bHasReferencePlanet = PlanetActor != nullptr;
 
-	// 实际极速 = 阻尼极速（推力 × τ）与当前生效的硬上限里较小且非 0 的那个；都为 0 = 无上限。
-	// 硬上限按 Shift 分两档，HUD 印的必须是玩家当前真正受着的那一条。
-	const float Damping = GetDampingTime();
-	const float DampingTopSpeed = Damping > 0.f
-		? ThrustAccelerationKmPerS2 * (bBoosting ? BoostMultiplier : 1.f) * Damping
-		: 0.f;
-
-	const float ActiveMaxSpeedKmPerSecond =
-		bBoosting ? BoostMaxSpeedKmPerSecond : MaxSpeedKmPerSecond;
-
-	float EffectiveMaxSpeed = DampingTopSpeed;
-	if (ActiveMaxSpeedKmPerSecond > 0.f)
-	{
-		EffectiveMaxSpeed = EffectiveMaxSpeed > 0.f
-			? FMath::Min(EffectiveMaxSpeed, ActiveMaxSpeedKmPerSecond)
-			: ActiveMaxSpeedKmPerSecond;
-	}
-	Status.MaxSpeedKmPerSecond = EffectiveMaxSpeed;
+	// 硬上限按 Shift 分两档，HUD 印的必须是玩家当前真正受着的那一条；0 = 无上限。
+	Status.MaxSpeedKmPerSecond = bBoosting ? BoostMaxSpeedKmPerSecond : MaxSpeedKmPerSecond;
 
 	Status.ThrustInput = ThrustInput;
 	Status.bBoosting = bBoosting;
-	Status.bPreserveVelocity = bPreserveVelocity;
 	Status.bLanded = IsLanded();
 	Status.MaxThrustAccelerationKmPerS2 =
 		ThrustAccelerationKmPerS2 * (bBoosting ? BoostMultiplier : 1.f);
@@ -1186,17 +1202,11 @@ FVector ASpaceshipPawn::GetThrustAccelerationWorldCmPerS2(float DeltaSeconds) co
 		}
 	}
 
-	// 大气阻力最后叠加：它是**环境力**，不受速度上限衰减，推力为 0 或巡航开着时照样要有
-	// —— 否则「巡航关阻尼」会连空气阻力一起关掉。
+	// 大气阻力最后叠加：它是**环境力**，不受速度上限衰减，推力为 0 时照样要有
+	// —— 否则松开推力就没有空气阻力了。
 	FVector Acceleration = Direction.GetClampedToMaxSize(1.0) * Magnitude;
 	Acceleration += GetAtmosphereDragAccelerationWorldCmPerS2();
 	return Acceleration;
-}
-
-float ASpaceshipPawn::GetDampingTime() const
-{
-	// 巡航 = 只关阻尼、推力照给；阻尼极速只有圆轨道速度的 0.156 倍。
-	return bPreserveVelocity ? 0.f : DampingTime;
 }
 
 namespace

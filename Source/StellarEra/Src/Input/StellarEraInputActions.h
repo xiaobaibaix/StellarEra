@@ -30,7 +30,7 @@ struct STELLARERA_API FStellarEraInputActions
 	UPROPERTY(Transient)
 	FPlanetCharacterInputActions Character;
 
-	/** ASpaceshipPawn 的推力 / 横滚 / 升降 / 加速 / 巡航 / 缩放 / 调试视角 / 离船 / 星图。 */
+	/** ASpaceshipPawn 的推力 / 横滚 / 升降 / 加速 / 缩放 / 调试视角 / 离船 / 星图。 */
 	UPROPERTY(Transient)
 	FSpaceshipInputActions Ship;
 

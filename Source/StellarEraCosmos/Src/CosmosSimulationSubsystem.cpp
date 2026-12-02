@@ -12,6 +12,49 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Stats/Stats.h"
+#include "HAL/IConsoleManager.h"
+
+namespace CosmosContactLog
+{
+	// 弹飞取证：贴地时逐帧记相对速度、离地高度、速度跳变、地面（行星 Actor）每帧位移。默认关。
+	static TAutoConsoleVariable<int32> CVarShipContactLog(
+		TEXT("stellarera.ship.contactlog"), 0, TEXT("1 = 飞船离地 < 2 km 时逐帧打印接触诊断"));
+
+	void Log(AActor* Ship, const AVoxelPlanetActor* Planet, float DeltaTime)
+	{
+		static TWeakObjectPtr<AActor> LastShip;
+		static FVector LastShipVel = FVector::ZeroVector;
+		static FVector LastPlanetLoc = FVector::ZeroVector;
+		if (!Ship || !Planet || DeltaTime <= 0.f)
+		{
+			return;
+		}
+		const UPrimitiveComponent* ShipBody = Cast<UPrimitiveComponent>(Ship->GetRootComponent());
+		const AActor* ProxyActor = Planet->GetAttachParentActor();
+		const UPrimitiveComponent* PlanetBody = ProxyActor ? Cast<UPrimitiveComponent>(ProxyActor->GetRootComponent()) : nullptr;
+		const FVector ShipVel = ShipBody ? ShipBody->GetPhysicsLinearVelocity() : Ship->GetVelocity();
+		const FVector PlanetVel = PlanetBody ? PlanetBody->GetPhysicsLinearVelocity() : FVector::ZeroVector;
+		const FVector PlanetLoc = Planet->GetActorLocation();
+		const FVector ToShip = Ship->GetActorLocation() - PlanetLoc;
+		// 地表起伏有上百公里，必须按该方向的真实地表算高度，基准半径没有意义。
+		const double AltitudeCm = ToShip.Size() - Planet->GetVoxelSurfaceRadiusCmAtDirection(ToShip.GetSafeNormal());
+		const bool bSame = LastShip.Get() == Ship;
+		if (bSame && AltitudeCm < (CVarShipContactLog.GetValueOnGameThread() >= 2 ? 1.0e13 : 2.0e5))
+		{
+			const FVector RelVel = ShipVel - PlanetVel;
+			const FVector Up = ToShip.GetSafeNormal();
+			const FVector PlanetStep = PlanetLoc - LastPlanetLoc;
+			UE_LOG(LogTemp, Display,
+				TEXT("[Contact] alt=%.0f cm relV=%.1f cm/s vUp=%.1f dV=%.1f cm/s planetStep=%.0f cm expected=%.0f cm bodyGap=%.0f cm dt=%.4f"),
+				AltitudeCm, RelVel.Size(), FVector::DotProduct(RelVel, Up), (ShipVel - LastShipVel).Size(),
+				PlanetStep.Size(), (PlanetVel * DeltaTime).Size(),
+				PlanetBody ? FVector::Dist(PlanetBody->GetComponentLocation(), PlanetLoc) : -1.0, DeltaTime);
+		}
+		LastShip = Ship;
+		LastShipVel = ShipVel;
+		LastPlanetLoc = PlanetLoc;
+	}
+}
 
 void UCosmosSimulationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -349,12 +392,8 @@ void UCosmosSimulationSubsystem::ApplyControlledBodyForces(float DeltaSeconds)
 			FVector3d(Ship->GetThrustAccelerationWorldCmPerS2(DeltaSeconds)),
 			CentimetersPerAu, TimeScale));
 
-		// τ 是真实秒、求解器用模拟年，所以除 TimeScale。
-		// ⚠ 阻尼作用在惯性系速度上，不是相对携带天体 —— 行星自己在跑时它会抽走 k·v_行星。
-		const float DampingTime = Ship->GetDampingTime();
-		Body.LinearDamping = DampingTime > 0.f
-			? 1.0 / (double(DampingTime) * TimeScale)
-			: 0.0;
+		// 飞船不再有线性阻尼：只有推力、引力、大气阻力与碰撞。
+		Body.LinearDamping = 0.0;
 
 		// 角加速度的机体轴要用求解器真实姿态，不能用 Actor 的插值渲染姿态。
 
@@ -537,6 +576,18 @@ void UCosmosSimulationSubsystem::Tick(float DeltaTime)
 
 	// 物理驱动的体：先把上一物理步的结果读回求解器，再决定本帧模式。
 	SyncPhysicsDrivenBodies();
+
+	if (CosmosContactLog::CVarShipContactLog.GetValueOnGameThread() != 0)
+	{
+		for (UCosmosOrbitComponent* Component : Bodies)
+		{
+			AActor* OwnerActor = Component ? Component->GetOwner() : nullptr;
+			if (const ICosmosBody* Ship = Cast<ICosmosBody>(OwnerActor))
+			{
+				CosmosContactLog::Log(OwnerActor, Ship->GetPlanetActor(), DeltaTime);
+			}
+		}
+	}
 
 	// ── 1. 时间推进：真实秒 × TimeScale = 模拟年数 ──
 	// 余量必须跨帧累积（固定步长是辛积分的前提）；单帧另设上限，加载/卡顿后不补一大段。

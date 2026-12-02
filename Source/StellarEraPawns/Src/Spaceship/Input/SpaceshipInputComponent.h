@@ -42,7 +42,6 @@ private:
 	void OnVerticalInput(const FInputActionValue& Value);
 	void OnBoostStarted(const FInputActionValue& Value);
 	void OnBoostCompleted(const FInputActionValue& Value);
-	void OnCruiseToggle(const FInputActionValue& Value);
 	void OnFreeLookToggle(const FInputActionValue& Value);
 	void OnLookRightStarted(const FInputActionValue& Value) { bLookHeld = true; }
 	void OnLookRightCompleted(const FInputActionValue& Value) { bLookHeld = false; }

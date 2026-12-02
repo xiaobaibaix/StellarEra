@@ -84,7 +84,7 @@ public:
 	FLinearColor SunIntensity = FLinearColor(14.0f, 14.0f, 14.0f, 1.0f);
 
 	UPROPERTY(EditAnywhere, Category = "Planet|Atmosphere", meta = (EditCondition = "Kind == ECelestialBodyKind::Planet", DisplayName = "DragAccelerationAtKmPerSecond", ClampMin = "0.0"))
-	float DragAccelerationAtKmPerSecond = 10.0f;
+	float DragAccelerationAtKmPerSecond = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Planet|Atmosphere", meta = (EditCondition = "Kind == ECelestialBodyKind::Planet", DisplayName = "AtmosphereEnabled"))
 	bool bAtmosphereEnabled = true;
