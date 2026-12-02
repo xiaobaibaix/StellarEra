@@ -197,6 +197,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0", ClampMax = "1"))
 	double ShipAttachedRestitution = 0.1;
 
+	/** 挂接状态下的静摩擦系数：切向加速度不超过 系数 × 压向地面的加速度、且切向速度很小，就直接停住不滑。 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
+	double ShipAttachedStaticFriction = 0.8;
+
 	/** 挂接状态下贴地时切向速度每秒保留的比例（0 = 立刻停，1 = 无摩擦）。 */
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0", ClampMax = "1"))
 	double ShipAttachedGroundFriction = 0.2;

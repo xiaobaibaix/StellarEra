@@ -454,6 +454,17 @@ void UCosmosSimulationSubsystem::StepAttachedShips(const float DeltaSeconds)
 			GameAcceleration, CentimetersPerAu, TimeScale));
 		Attachment->RelativeVelocity += AccelerationWorld * Dt;
 
+		// 扫掠不跟其它 Pawn（角色）碰：角色站在船上时船的扫掠会判成「起始穿透」，把船推开几米，
+		// 反过来也会带飞角色。角色和船体之间的碰撞由角色自己的移动组件处理。
+		Hull->ClearMoveIgnoreActors();
+		for (TActorIterator<APawn> PawnIt(GetWorld()); PawnIt; ++PawnIt)
+		{
+			if (*PawnIt != OwnerActor)
+			{
+				Hull->IgnoreActorWhenMoving(*PawnIt, true);
+			}
+		}
+
 		const FVector Delta = Attachment->RelativeVelocity * Dt;
 		FHitResult Hit;
 		Hull->AddWorldOffset(Delta, true, &Hit, ETeleportType::None);
@@ -485,7 +496,19 @@ void UCosmosSimulationSubsystem::StepAttachedShips(const float DeltaSeconds)
 				// 慢速贴地不反弹，否则静止时会逐帧抖。
 				const double Restitution = FMath::Abs(IntoGround) > 300.0 ? ShipAttachedRestitution : 0.0;
 				Attachment->RelativeVelocity -= (1.0 + Restitution) * IntoGround * Normal;
-				Attachment->RelativeVelocity *= FMath::Pow(ShipAttachedGroundFriction, Dt) ;
+				Attachment->RelativeVelocity *= FMath::Pow(ShipAttachedGroundFriction, Dt);
+			}
+
+			// 静摩擦：压向地面的加速度够大、切向加速度又落在摩擦锥内，且已经很慢，就直接停住。
+			// 否则斜坡上重力的切向分量会让船永远缓慢下滑。
+			const double PressAccel = -FVector::DotProduct(AccelerationWorld, Normal);
+			const FVector TangentAccel = AccelerationWorld + PressAccel * Normal;
+			const FVector TangentVelocity = Attachment->RelativeVelocity
+				- FVector::DotProduct(Attachment->RelativeVelocity, Normal) * Normal;
+			if (PressAccel > 0.0 && TangentAccel.Size() <= ShipAttachedStaticFriction * PressAccel
+				&& TangentVelocity.Size() < 300.0)
+			{
+				Attachment->RelativeVelocity -= TangentVelocity;
 			}
 		}
 
