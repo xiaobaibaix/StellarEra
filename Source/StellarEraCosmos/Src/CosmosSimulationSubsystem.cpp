@@ -25,6 +25,9 @@ namespace CosmosContactLog
 		static TWeakObjectPtr<AActor> LastShip;
 		static FVector LastShipVel = FVector::ZeroVector;
 		static FVector LastPlanetLoc = FVector::ZeroVector;
+		static FVector LastShipLoc = FVector::ZeroVector;
+		static TWeakObjectPtr<const UPrimitiveComponent> LastChunk;
+		static FVector LastChunkLoc = FVector::ZeroVector;
 		if (!Ship || !Planet || DeltaTime <= 0.f)
 		{
 			return;
@@ -49,7 +52,49 @@ namespace CosmosContactLog
 				AltitudeCm, RelVel.Size(), FVector::DotProduct(RelVel, Up), (ShipVel - LastShipVel).Size(),
 				PlanetStep.Size(), (PlanetVel * DeltaTime).Size(),
 				PlanetBody ? FVector::Dist(PlanetBody->GetComponentLocation(), PlanetLoc) : -1.0, DeltaTime);
+
+			// 离飞船最近的碰撞区块：它每帧位移、物理速度，对照飞船与行星的位移，看三者对不对得上。
+			if (AltitudeCm < 2.0e5)
+			{
+				const FVector ShipLoc = Ship->GetActorLocation();
+				TArray<UPrimitiveComponent*> Prims;
+				Planet->GetComponents<UPrimitiveComponent>(Prims);
+				const UPrimitiveComponent* Chunk = nullptr;
+				double BestDist = TNumericLimits<double>::Max();
+				for (const UPrimitiveComponent* Prim : Prims)
+				{
+					if (!Prim || Prim->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+						|| !Prim->GetClass()->GetName().Contains(TEXT("VoxelProceduralMesh")))
+					{
+						continue;
+					}
+					const double Dist = Prim->Bounds.GetBox().ComputeSquaredDistanceToPoint(ShipLoc);
+					if (Dist < BestDist)
+					{
+						BestDist = Dist;
+						Chunk = Prim;
+					}
+				}
+				if (Chunk)
+				{
+					const FVector ChunkLoc = Chunk->GetComponentLocation();
+					const bool bSameChunk = LastChunk.Get() == Chunk;
+					const FVector ShipStep = ShipLoc - LastShipLoc;
+					const FVector ChunkStep = bSameChunk ? ChunkLoc - LastChunkLoc : FVector::ZeroVector;
+					const FVector ChunkVel = Chunk->GetPhysicsLinearVelocity();
+					UE_LOG(LogTemp, Display,
+						TEXT("[ChunkDbg] chunkDist=%.0f cm sameChunk=%d shipStep=%.0f planetStep=%.0f chunkStep=%.0f | relStep(ship-planet)=%.1f relStep(ship-chunk)=%.1f cm | hullStep(v*dt)=%.1f chunkVel*dt=%.1f cm | chunkKinematic=%d"),
+						FMath::Sqrt(BestDist), bSameChunk ? 1 : 0,
+						ShipStep.Size(), PlanetStep.Size(), ChunkStep.Size(),
+						(ShipStep - PlanetStep).Size(), bSameChunk ? (ShipStep - ChunkStep).Size() : -1.0,
+						(ShipVel * DeltaTime).Size(), (ChunkVel * DeltaTime).Size(),
+						Chunk->GetBodyInstance() && Chunk->GetBodyInstance()->bSimulatePhysics ? 0 : 1);
+					LastChunk = Chunk;
+					LastChunkLoc = ChunkLoc;
+				}
+			}
 		}
+		LastShipLoc = Ship->GetActorLocation();
 		LastShip = Ship;
 		LastShipVel = ShipVel;
 		LastPlanetLoc = PlanetLoc;
