@@ -105,7 +105,7 @@ public:
 	/** 星图模式是否激活（子系统标志）。 */
 	bool IsStarMapActive() const;
 
-	/** 查找行星时的最大距离（厘米）。默认 1000 公里，够覆盖任意单颗行星。 */
+	/** 查找行星时的最大**地表高度**（厘米）。默认 1000 公里；按球心距离判会漏掉地球量级的星。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet")
 	float PlanetSearchRadius = 1.0e8f;
 

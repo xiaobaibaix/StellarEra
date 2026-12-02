@@ -492,14 +492,17 @@ void APlanetCharacter::Tick(float DeltaSeconds)
 AVoxelPlanetActor* APlanetCharacter::FindNearestPlanet() const
 {
 	AVoxelPlanetActor* Nearest = nullptr;
-	float NearestDistSq = FMath::Square(PlanetSearchRadius);
+	double NearestAltitudeCm = double(PlanetSearchRadius);
 
 	for (TActorIterator<AVoxelPlanetActor> It(GetWorld()); It; ++It)
 	{
-		const float DistSq = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
-		if (DistSq < NearestDistSq)
+		// 按地表高度比，不按球心距离：地球量级下球心距离永远大于 1000 km，脚下的星会被漏掉，
+		// 角色既没有重力源也不会挂到行星上，下船后被行星公转速度甩走。
+		const double AltitudeCm = FVector::Dist(It->GetActorLocation(), GetActorLocation())
+			- double(It->GetSurfaceRadiusCm());
+		if (AltitudeCm < NearestAltitudeCm)
 		{
-			NearestDistSq = DistSq;
+			NearestAltitudeCm = AltitudeCm;
 			Nearest = *It;
 		}
 	}
