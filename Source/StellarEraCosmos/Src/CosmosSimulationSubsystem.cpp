@@ -32,10 +32,9 @@ namespace CosmosContactLog
 		{
 			return;
 		}
-		const UPrimitiveComponent* ShipBody = Cast<UPrimitiveComponent>(Ship->GetRootComponent());
 		const AActor* ProxyActor = Planet->GetAttachParentActor();
 		const UPrimitiveComponent* PlanetBody = ProxyActor ? Cast<UPrimitiveComponent>(ProxyActor->GetRootComponent()) : nullptr;
-		const FVector ShipVel = ShipBody ? ShipBody->GetPhysicsLinearVelocity() : Ship->GetVelocity();
+		const FVector ShipVel = Ship->GetVelocity();
 		const FVector PlanetVel = PlanetBody ? PlanetBody->GetPhysicsLinearVelocity() : FVector::ZeroVector;
 		const FVector PlanetLoc = Planet->GetActorLocation();
 		const FVector ToShip = Ship->GetActorLocation() - PlanetLoc;
@@ -345,10 +344,153 @@ void UCosmosSimulationSubsystem::SyncPhysicsDrivenBodies()
 
 		if (const UPrimitiveComponent* Body = State.PhysicsBody.Get())
 		{
+			// 挂在行星上的飞船刚体不模拟，读不到速度；用积分器维护的绝对速度。
+			FVector WorldVelocity = Body->GetPhysicsLinearVelocity();
+			if (const FShipAttachment* Attachment = ShipAttachments.Find(OwnerActor); Attachment && Attachment->bAttached)
+			{
+				WorldVelocity = Attachment->RelativeVelocity + Attachment->PlanetVelocity;
+			}
 			State.Position = Simulator.ToGameUnitPosition(Body->GetComponentLocation());
 			State.Velocity = CosmosWorld::WorldCmPerSecondToGameVelocity(
-				FVector3d(Body->GetPhysicsLinearVelocity()), CentimetersPerAu, TimeScale);
+				FVector3d(WorldVelocity), CentimetersPerAu, TimeScale);
 		}
+	}
+}
+
+void UCosmosSimulationSubsystem::UpdateShipAttachments()
+{
+	for (UCosmosOrbitComponent* Component : Bodies)
+	{
+		AActor* OwnerActor = Component ? Component->GetOwner() : nullptr;
+		ICosmosBody* Ship = Cast<ICosmosBody>(OwnerActor);
+		UPrimitiveComponent* Hull = OwnerActor ? Cast<UPrimitiveComponent>(OwnerActor->GetRootComponent()) : nullptr;
+		if (!Ship || !Hull)
+		{
+			continue;
+		}
+
+		FShipAttachment& Attachment = ShipAttachments.FindOrAdd(OwnerActor);
+
+		AVoxelPlanetActor* Planet = Ship->GetPlanetActor();
+		UPrimitiveComponent* PlanetBody = nullptr;
+		int32 PlanetIndex = INDEX_NONE;
+		if (Planet)
+		{
+			const UCosmosOrbitComponent* PlanetOrbit = ResolveDrivingOrbit(Planet);
+			if (PlanetOrbit && PlanetOrbit->SimulatorIndex != INDEX_NONE
+				&& PlanetOrbit->SimulatorIndex < Simulator.GetNumBodies())
+			{
+				PlanetIndex = PlanetOrbit->SimulatorIndex;
+				PlanetBody = Simulator.GetBody(PlanetIndex).PhysicsBody.Get();
+			}
+		}
+
+		bool bWantAttach = false;
+		if (Planet && PlanetBody)
+		{
+			const FVector ToShip = OwnerActor->GetActorLocation() - Planet->GetActorLocation();
+			const double AltitudeCm =
+				ToShip.Size() - Planet->GetVoxelSurfaceRadiusCmAtDirection(ToShip.GetSafeNormal());
+			bWantAttach = AltitudeCm < (Attachment.bAttached ? ShipAttachExitAltitudeCm : ShipAttachEnterAltitudeCm);
+		}
+
+		if (Attachment.bAttached && (!bWantAttach || Attachment.PlanetBody.Get() != PlanetBody))
+		{
+			// 解除挂接：恢复刚体，速度 = 相对速度 + 行星当前速度。
+			const FVector PlanetVelocity = Attachment.PlanetBody.IsValid()
+				? Attachment.PlanetBody->GetPhysicsLinearVelocity() : Attachment.PlanetVelocity;
+			const FVector AbsoluteVelocity = Attachment.RelativeVelocity + PlanetVelocity;
+			OwnerActor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			Hull->SetSimulatePhysics(true);
+			Hull->SetPhysicsLinearVelocity(AbsoluteVelocity);
+			Ship->SetKinematicMotion(false, FVector::ZeroVector);
+			Attachment = FShipAttachment();
+			UE_LOG(LogTemp, Display, TEXT("[Cosmos] 飞船解除行星挂接"));
+		}
+
+		if (!Attachment.bAttached && bWantAttach)
+		{
+			const FVector AbsoluteVelocity = OwnerActor->GetVelocity();
+			Attachment.bAttached = true;
+			Attachment.PlanetBody = PlanetBody;
+			Attachment.PlanetSimulatorIndex = PlanetIndex;
+			Attachment.PlanetVelocity = PlanetBody->GetPhysicsLinearVelocity();
+			Attachment.RelativeVelocity = AbsoluteVelocity - Attachment.PlanetVelocity;
+			Hull->SetSimulatePhysics(false);
+			OwnerActor->AttachToActor(Planet, FAttachmentTransformRules::KeepWorldTransform);
+			Ship->SetKinematicMotion(true, AbsoluteVelocity);
+			UE_LOG(LogTemp, Display, TEXT("[Cosmos] 飞船挂接到行星（相对速度 %.0f cm/s）"), Attachment.RelativeVelocity.Size());
+		}
+	}
+}
+
+void UCosmosSimulationSubsystem::StepAttachedShips(const float DeltaSeconds)
+{
+	if (CentimetersPerAu <= 0.0 || TimeScale <= 0.0 || DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+
+	// 卡顿时不补一大步：一帧最多当 0.1 秒算。
+	const double Dt = FMath::Min(double(DeltaSeconds), 0.1);
+
+	for (UCosmosOrbitComponent* Component : Bodies)
+	{
+		AActor* OwnerActor = Component ? Component->GetOwner() : nullptr;
+		ICosmosBody* Ship = Cast<ICosmosBody>(OwnerActor);
+		FShipAttachment* Attachment = OwnerActor ? ShipAttachments.Find(OwnerActor) : nullptr;
+		UPrimitiveComponent* Hull = OwnerActor ? Cast<UPrimitiveComponent>(OwnerActor->GetRootComponent()) : nullptr;
+		if (!Ship || !Attachment || !Attachment->bAttached || !Hull
+			|| Component->SimulatorIndex == INDEX_NONE || Component->SimulatorIndex >= Simulator.GetNumBodies()
+			|| Attachment->PlanetSimulatorIndex == INDEX_NONE || !Attachment->PlanetBody.IsValid())
+		{
+			continue;
+		}
+
+		// 加速度 = 求解器合成（引力 + 推力 + 大气阻力）− 行星自己的加速度（惯性系 → 行星系）。
+		const FVector3d GameAcceleration = Simulator.GetBody(Component->SimulatorIndex).Acceleration
+			- Simulator.GetBody(Attachment->PlanetSimulatorIndex).Acceleration;
+		const FVector AccelerationWorld = FVector(CosmosWorld::GameAccelerationToWorldCmPerS2(
+			GameAcceleration, CentimetersPerAu, TimeScale));
+		Attachment->RelativeVelocity += AccelerationWorld * Dt;
+
+		const FVector Delta = Attachment->RelativeVelocity * Dt;
+		FHitResult Hit;
+		Hull->AddWorldOffset(Delta, true, &Hit, ETeleportType::None);
+
+		if (Hit.bStartPenetrating)
+		{
+			// 已嵌进地里：沿法线推出，单帧最多 5 米，别一下弹出去。
+			const double Push = FMath::Min(double(Hit.PenetrationDepth) + 0.5, 500.0);
+			Hull->AddWorldOffset(Hit.Normal * Push, false, nullptr, ETeleportType::TeleportPhysics);
+			const double IntoGround = FVector::DotProduct(Attachment->RelativeVelocity, Hit.Normal);
+			if (IntoGround < 0.0)
+			{
+				Attachment->RelativeVelocity -= IntoGround * FVector(Hit.Normal);
+			}
+		}
+		else if (Hit.bBlockingHit)
+		{
+			const FVector Normal = Hit.ImpactNormal.GetSafeNormal();
+			const FVector Remaining = Delta * (1.0 - Hit.Time);
+			const FVector Slide = Remaining - FVector::DotProduct(Remaining, Normal) * Normal;
+			if (!Slide.IsNearlyZero())
+			{
+				Hull->AddWorldOffset(Slide, true, nullptr, ETeleportType::None);
+			}
+
+			const double IntoGround = FVector::DotProduct(Attachment->RelativeVelocity, Normal);
+			if (IntoGround < 0.0)
+			{
+				// 慢速贴地不反弹，否则静止时会逐帧抖。
+				const double Restitution = FMath::Abs(IntoGround) > 300.0 ? ShipAttachedRestitution : 0.0;
+				Attachment->RelativeVelocity -= (1.0 + Restitution) * IntoGround * Normal;
+				Attachment->RelativeVelocity *= FMath::Pow(ShipAttachedGroundFriction, Dt) ;
+			}
+		}
+
+		Attachment->PlanetVelocity = Attachment->PlanetBody->GetPhysicsLinearVelocity();
+		Ship->SetKinematicMotion(true, Attachment->RelativeVelocity + Attachment->PlanetVelocity);
 	}
 }
 
@@ -370,6 +512,12 @@ void UCosmosSimulationSubsystem::ApplyPhysicsForces()
 
 		const FCosmosBodyState& State = Simulator.GetBody(Component->SimulatorIndex);
 		if (!State.bPhysicsDriven || !State.bReceivesForces)
+		{
+			continue;
+		}
+
+		// 挂在行星上的飞船由 StepAttachedShips 积分，刚体不模拟，不加力。
+		if (const FShipAttachment* Attachment = ShipAttachments.Find(OwnerActor); Attachment && Attachment->bAttached)
 		{
 			continue;
 		}
@@ -619,6 +767,9 @@ void UCosmosSimulationSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
+	// 先进出行星挂接，再读回：读回要拿到挂接后的速度来源。
+	UpdateShipAttachments();
+
 	// 物理驱动的体：先把上一物理步的结果读回求解器，再决定本帧模式。
 	SyncPhysicsDrivenBodies();
 
@@ -679,6 +830,7 @@ void UCosmosSimulationSubsystem::Tick(float DeltaTime)
 
 	// 力每帧都要加：刚体在物理线程里每帧都会推进，零子步帧也不能断。
 	ApplyPhysicsForces();
+	StepAttachedShips(DeltaTime);
 
 	// 整数步数会把时间的零头丢掉：不插值就是整帧不动、再整步跳（帧率却满）。
 	// 按累积余量摊平，代价是画面最多落后一个步长。

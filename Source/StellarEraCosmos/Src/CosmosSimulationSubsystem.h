@@ -8,6 +8,7 @@
 #include "CosmosSimulationSubsystem.generated.h"
 
 class UCosmosOrbitComponent;
+class UPrimitiveComponent;
 
 /**
  * N 体引力的唯一驱动（WorldSubsystem 单例，不占 GameMode 槽位）。每帧按固定顺序走完，
@@ -181,6 +182,25 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
 	double GravitySourceMinMassEarth = 1e-6;
 
+	/**
+	 * 飞船离地表低于它（厘米）就挂到行星上：关掉刚体模拟，由子系统按行星参考系逐帧积分并扫掠碰撞。
+	 * 体素区块在 Chaos 里是运动学体，速度按「上一帧位移」估，随帧时长抖，刚体飞船会被踢飞。
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
+	double ShipAttachEnterAltitudeCm = 500000.0;
+
+	/** 飞船高于它（厘米）才解除挂接；大于进入高度以留回差。 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0"))
+	double ShipAttachExitAltitudeCm = 800000.0;
+
+	/** 挂接状态下撞地的反弹系数（0 = 完全不弹）。 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0", ClampMax = "1"))
+	double ShipAttachedRestitution = 0.1;
+
+	/** 挂接状态下贴地时切向速度每秒保留的比例（0 = 立刻停，1 = 无摩擦）。 */
+	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Physics", meta = (ClampMin = "0", ClampMax = "1"))
+	double ShipAttachedGroundFriction = 0.2;
+
 	/** 诊断日志间隔（秒）。设 0 关闭。 */
 	UPROPERTY(Config, EditAnywhere, Category = "Cosmos|Debug")
 	float DiagnosticInterval = 5.f;
@@ -197,6 +217,23 @@ private:
 
 	/** 物理步之后把驱动的刚体状态读回求解器（位置、线速度）。 */
 	void SyncPhysicsDrivenBodies();
+
+	/** 飞船进出行星挂接。必须在 SyncPhysicsDrivenBodies 之前。 */
+	void UpdateShipAttachments();
+
+	/** 对挂在行星上的飞船积分一帧：加速度 = 求解器合成加速度 − 行星加速度，再扫掠移动。 */
+	void StepAttachedShips(float DeltaSeconds);
+
+	/** 单艘飞船的挂接状态。RelativeVelocity 是相对行星的速度（世界厘米/秒）。 */
+	struct FShipAttachment
+	{
+		bool bAttached = false;
+		TWeakObjectPtr<UPrimitiveComponent> PlanetBody;
+		int32 PlanetSimulatorIndex = INDEX_NONE;
+		FVector RelativeVelocity = FVector::ZeroVector;
+		FVector PlanetVelocity = FVector::ZeroVector;
+	};
+	TMap<TWeakObjectPtr<AActor>, FShipAttachment> ShipAttachments;
 
 	/** 把求解器合成的加速度换算成力，加到各物理体/质量体上。 */
 	void ApplyPhysicsForces();

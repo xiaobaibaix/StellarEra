@@ -364,6 +364,12 @@ public:
 	 */
 	void SetReferencePlanetVelocity(const FVector& InVelocity) override { ReferencePlanetVelocity = InVelocity; }
 
+	void SetKinematicMotion(bool bActive, const FVector& AbsoluteVelocity) override
+	{
+		bKinematicMotion = bActive;
+		KinematicVelocity = bActive ? AbsoluteVelocity : FVector::ZeroVector;
+	}
+
 	/** 相对参考行星的速度（世界厘米/秒）；没有参考行星时等于 GetVelocity()。 */
 	FVector GetRelativeVelocity() const { return GetVelocity() - ReferencePlanetVelocity; }
 
@@ -733,6 +739,10 @@ private:
 
 	/** 距离下次重新评估最近行星还剩多少秒。 */
 	float PlanetReevaluateTimer = 0.f;
+
+	/** 近地挂在行星上、由子系统积分时为真；此时 GetVelocity() 返回 KinematicVelocity。 */
+	bool bKinematicMotion = false;
+	FVector KinematicVelocity = FVector::ZeroVector;
 
 	/** 细气泡的碰撞通道是否因高速被主动关掉（LOD 三档始终开着）。 */
 	bool bVoxelInvokerCollisionSuspended = false;

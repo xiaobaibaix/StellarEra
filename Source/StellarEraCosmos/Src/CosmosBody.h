@@ -34,6 +34,12 @@ public:
 	/** 子系统每帧推进来的参考行星速度（世界空间，厘米/秒）。 */
 	virtual void SetReferencePlanetVelocity(const FVector& InVelocity) = 0;
 
+	/**
+	 * 近地时飞船挂在行星上、由子系统逐帧积分（不再是 Chaos 刚体）：此时 GetVelocity() 必须返回
+	 * 这里给的绝对速度（世界厘米/秒）。bActive 为假恢复刚体速度。
+	 */
+	virtual void SetKinematicMotion(bool bActive, const FVector& AbsoluteVelocity) {}
+
 	/** 玩家输入产生的推力加速度（世界空间，厘米/秒²）；带 DeltaSeconds 是为了制动按帧长收敛。 */
 	virtual FVector GetThrustAccelerationWorldCmPerS2(float DeltaSeconds) const = 0;
 

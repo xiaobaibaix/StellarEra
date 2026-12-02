@@ -184,6 +184,10 @@ bool ASpaceshipPawn::IsStarMapActive() const
 FVector ASpaceshipPawn::GetVelocity() const
 {
 	// 刚体模拟时 CosmosVelocity 不再写回；退回求解器积分（无碰撞体）时才用它。
+	if (bKinematicMotion)
+	{
+		return KinematicVelocity;
+	}
 	return Hull && Hull->IsSimulatingPhysics() ? Hull->GetPhysicsLinearVelocity() : CosmosVelocity;
 }
 
