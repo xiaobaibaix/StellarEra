@@ -24,11 +24,11 @@ public:
 
 	/** 瑞利标高 / 壳半径。越小，密度越贴地面，天空越低越浓、高空越透。 */
 	UPROPERTY(EditAnywhere, Category = "StellarEra|Atmosphere", meta = (ClampMin = "0.0"))
-	float RayleighScaleHeightRatio = 0.008f;
+	float RayleighScaleHeightRatio = 0.0016f;
 
 	/** 米氏标高 / 壳半径。 */
 	UPROPERTY(EditAnywhere, Category = "StellarEra|Atmosphere", meta = (ClampMin = "0.0"))
-	float MieScaleHeightRatio = 0.0015f;
+	float MieScaleHeightRatio = 0.0003f;
 
 	/** 大气阻力：海平面、1 km/s 时的减速度（km/s²），0 = 关闭。a = 本值 × ρ(h) × (v/1 km/s)²，
 	 *  终端速度 ≈ √(g / 本值) km/s；ρ(h)=exp(−h/标高)，壳顶以上为 0。总开关见 bAtmosphereEnabled。 */
@@ -94,6 +94,37 @@ public:
 	/** 云亮度倍率。云与大气共用 SunIntensity（14 是为单次散射大气补的），直接照搬会把云顶推到溢出白，用本值单独补偿。 */
 	UPROPERTY(EditAnywhere, Category = "StellarEra|Clouds", meta = (ClampMin = "0.0"))
 	float CloudBrightness = 1.0f;
+
+	// ---- 海面 ----
+	// 海面是大气材质里的解析球（海平面 = 基准半径），不写深度；关掉后射线会一直走到海底。
+
+	/** 海面总开关。只有最低地表低于海平面时才会画。 */
+	UPROPERTY(EditAnywhere, Category = "StellarEra|Ocean")
+	bool bOceanEnabled = true;
+
+	/** 深水体色（线性，乘太阳辐照）。 */
+	UPROPERTY(EditAnywhere, Category = "StellarEra|Ocean")
+	FLinearColor OceanColor = FLinearColor(0.01f, 0.04f, 0.09f, 1.0f);
+
+	/** 菲涅尔反射的天空色；掠射角时海面趋向此色。 */
+	UPROPERTY(EditAnywhere, Category = "StellarEra|Ocean")
+	FLinearColor OceanSkyColor = FLinearColor(0.25f, 0.45f, 0.8f, 1.0f);
+
+	/** 太阳高光强度。 */
+	UPROPERTY(EditAnywhere, Category = "StellarEra|Ocean", meta = (ClampMin = "0.0"))
+	float OceanSpecular = 20.0f;
+
+	/** 水深为 0 处的不透明度（岸边能透出多少海底）。 */
+	UPROPERTY(EditAnywhere, Category = "StellarEra|Ocean", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OceanSurfaceOpacity = 0.4f;
+
+	/** 视线方向水深的衰减长度（cm）：走过这么多水后约 63% 不透明。 */
+	UPROPERTY(EditAnywhere, Category = "StellarEra|Ocean", meta = (ClampMin = "1.0"))
+	float OceanDepthFadeCm = 3000.0f;
+
+	/** 海面整体亮度倍率；大气的 SunIntensity 不作用于海面。 */
+	UPROPERTY(EditAnywhere, Category = "StellarEra|Ocean", meta = (ClampMin = "0.0"))
+	float OceanBrightness = 1.0f;
 
 	/** 运行时改半径后调用，重算缩放与材质参数。 */
 	UFUNCTION(BlueprintCallable, Category = "StellarEra|Atmosphere")

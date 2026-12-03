@@ -72,10 +72,10 @@ public:
 	float AtmosphereHeightRatio = 0.09f;
 
 	UPROPERTY(EditAnywhere, Category = "Planet|Atmosphere", meta = (EditCondition = "Kind == ECelestialBodyKind::Planet", DisplayName = "RayleighScaleHeightRatio", ClampMin = "0.0"))
-	float RayleighScaleHeightRatio = 0.008f;
+	float RayleighScaleHeightRatio = 0.0016f;
 
 	UPROPERTY(EditAnywhere, Category = "Planet|Atmosphere", meta = (EditCondition = "Kind == ECelestialBodyKind::Planet", DisplayName = "MieScaleHeightRatio", ClampMin = "0.0"))
-	float MieScaleHeightRatio = 0.0015f;
+	float MieScaleHeightRatio = 0.0003f;
 
 	UPROPERTY(EditAnywhere, Category = "Planet|Atmosphere", meta = (EditCondition = "Kind == ECelestialBodyKind::Planet", DisplayName = "AtmosphereAmbient", ClampMin = "0.0"))
 	float AtmosphereAmbient = 0.02f;

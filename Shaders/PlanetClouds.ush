@@ -244,6 +244,35 @@ FPlanetSunSet CloudBuildSunSet(float3 Rd,
     return Suns;
 }
 
+// Column density along a ray to space, in units of (sea-level density * H).
+// Schueler's Chapman approximation: X = R/H, h = height/H, CosZ = cos of zenith.
+// Below the horizon it mirrors through the tangent point. Within ~12% of brute
+// force for H = 11..56 km on an Earth-sized sphere.
+float PlanetChapman(float X, float h, float CosZ)
+{
+    float c = sqrt(CLOUD_PI * 0.5 * (X + h));
+    if (CosZ >= 0.0)
+    {
+        return exp(-h) * c / ((c - 1.0) * CosZ + 1.0);
+    }
+    float x0 = sqrt(1.0 - CosZ * CosZ) * (X + h);
+    float c0 = sqrt(CLOUD_PI * 0.5 * x0);
+    return 2.0 * c0 * exp(min(X - x0, 60.0)) - exp(-h) * c / ((c - 1.0) * (-CosZ) + 1.0);
+}
+
+// Transmittance from a point at radius RLen toward a sun at CosZ = sin(elevation).
+// Without it every lit sample saw full-strength sunlight, so air at the
+// terminator glowed as bright and as blue as at noon and the lit hemisphere
+// read as a uniform blue cap.
+float3 PlanetSunTransmittance(float RLen, float CosZ, float OccluderRadius,
+    float RayleighScaleHeight, float MieScaleHeight, float3 RayleighBeta, float3 MieBeta)
+{
+    float Height = max(RLen - OccluderRadius, 0.0);
+    float ChR = PlanetChapman(OccluderRadius / RayleighScaleHeight, Height / RayleighScaleHeight, CosZ);
+    float ChM = PlanetChapman(OccluderRadius / MieScaleHeight, Height / MieScaleHeight, CosZ);
+    return exp(-(RayleighBeta * (RayleighScaleHeight * ChR) + MieBeta * (MieScaleHeight * ChM)));
+}
+
 // One ordered integration segment of the single-scatter march.
 //
 // Acc / Tr are carried across segments so the three calls below are
@@ -253,7 +282,7 @@ FPlanetSunSet CloudBuildSunSet(float3 Rd,
 void CloudAtmoSegment(
     float3 Ro, float3 Rd, float3 Center, FPlanetSunSet Suns,
     float T0, float T1, int Steps,
-    float PlanetRadius, float RayleighScaleHeight, float MieScaleHeight,
+    float PlanetRadius, float OccluderRadius, float RayleighScaleHeight, float MieScaleHeight,
     float3 RayleighBeta, float3 MieBeta, float AtmoAmbient,
     float CloudBaseRadius, float CloudTopRadius, float CloudExtinction,
     float CloudNoiseScale, float CloudDetailScale, float CloudCoverage,
@@ -272,7 +301,9 @@ void CloudAtmoSegment(
         float3 Ops = P - Center;
         float RLen = length(Ops);
 
-        float H = max(RLen - PlanetRadius, 0.0);
+        // Density is referenced to sea level (OccluderRadius), matching the CPU sky model;
+        // PlanetRadius sits at the deepest sea floor and would lift the whole column ~77 km.
+        float H = max(RLen - OccluderRadius, 0.0);
         float DR = exp(-H / RayleighScaleHeight);
         float DM = exp(-H / MieScaleHeight);
         float DC = CloudDensity(Ops, RLen, CloudBaseRadius, CloudTopRadius, CloudExtinction,
@@ -298,37 +329,32 @@ void CloudAtmoSegment(
 
             float3 SunDir = Suns.Dir[s];
 
-            // Sun visibility for this sample.
-            //
-            // This used to be the exact geometric umbra: perpendicular distance
-            // from P to the planet->sun ray smaller than PlanetRadius means P is
-            // shadowed. That test is correct but it is a knife edge, and on a
-            // multi-star planet each star's edge crossed the lit face as its own
-            // visible crease - one per extra star, gone the moment SunCount
-            // dropped from 3 to 2. Real skies keep glowing ~15 deg after the sun
-            // reaches the horizon because of multiple scattering; single
-            // scattering cannot, so the transition has to be put in by hand.
-            //
-            // Fading on the sun's elevation instead of cutting on the umbra costs
-            // nothing geometrically: a sample with the sun above its own local
-            // horizon can never be occluded by the planet body, so the umbra only
-            // ever fired on the half the elevation fade already covers.
-            //
-            // SinSunElevation is +1 with the sun overhead, 0 on the horizon.
+            // Fade around the sample's own geometric horizon over the occluder
+            // sphere (sea level), not a fixed angle: a fixed -15 deg kept low air
+            // lit far past the umbra, so the night limb glowed over the terrain.
+            // The fade stays a few degrees wide so each star's terminator is not
+            // a knife-edge crease on the lit face.
             float BS = dot(Ops, SunDir);
             float SinSunElevation = BS / max(RLen, 1.0);
-            float SunVis = smoothstep(-0.26, 0.02, SinSunElevation);   // ~ -15 .. +1 deg
-            // The ambient floors stand in for light scattered from the lit sky, so
-            // they must die out deep in the umbra too, or the whole night side glows.
-            float TwilightVis = smoothstep(-0.4, 0.02, SinSunElevation);   // ~ -24 .. +1 deg
+            float RatioOcc = OccluderRadius / max(RLen, 1.0);
+            float SinHorizon = RatioOcc < 1.0 ? -sqrt(1.0 - RatioOcc * RatioOcc) : 0.0;
+            float SunVis = smoothstep(SinHorizon - 0.03, SinHorizon + 0.03, SinSunElevation);
+            // The ambient floor stands in for multiple scattering from the lit sky,
+            // so it reaches a little further into the umbra than direct light.
+            float TwilightVis = smoothstep(SinHorizon - 0.10, SinHorizon + 0.03, SinSunElevation);
             AmbVis = max(AmbVis, TwilightVis);
 
-            Scatter += Suns.Radiance[s] * SunVis
+            float3 SunTr = SunVis > 0.0
+                ? PlanetSunTransmittance(RLen, SinSunElevation, OccluderRadius,
+                    RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta)
+                : float3(0.0, 0.0, 0.0);
+
+            Scatter += Suns.Radiance[s] * SunVis * SunTr
                      * (RayleighBeta * DR * Suns.PhaseR[s] + MieBeta * DM * Suns.PhaseM[s]);
 
             if (DC > 0.0)
             {
-                float CloudLight = SunVis;
+                float3 CloudLight = SunVis * SunTr;
                 // Self-shadowing marches sun-ward through the layer. Only slot 0
                 // does it: these CLOUD_SHADOW_STEPS extra CloudDensity taps are
                 // the most expensive part of the march, and the structural
@@ -377,7 +403,7 @@ float4 CloudAtmosphereRaymarch(
     float3 SunDir0, float3 SunDir1, float3 SunDir2, float3 SunDir3,
     float3 SunRadiance0, float3 SunRadiance1, float3 SunRadiance2, float3 SunRadiance3,
     float SunCount,
-    float TEnter, float TExit, float PlanetRadius,
+    float TEnter, float TExit, float PlanetRadius, float OccluderRadius,
     float RayleighScaleHeight, float MieScaleHeight,
     float3 RayleighBeta, float3 MieBeta, float AtmoAmbient,
     float CloudBaseRadius, float CloudTopRadius, float CloudExtinction,
@@ -426,15 +452,15 @@ float4 CloudAtmosphereRaymarch(
         int CloudSteps = (int)clamp(ceil((COut - CIn) / CloudStepTarget),
             (float)CLOUD_MIN_STEPS, (float)CLOUD_STEPS);
         CloudAtmoSegment(Ro, Rd, Center, Suns, TEnter, CIn, ATMO_STEPS,
-            PlanetRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
+            PlanetRadius, OccluderRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
             CloudBaseRadius, CloudTopRadius, CloudExtinction, CloudNoiseScale, CloudDetailScale,
             CloudCoverage, CloudDetailStrength, CloudDrift, CloudBrightness, Acc, Tr);
         CloudAtmoSegment(Ro, Rd, Center, Suns, CIn, COut, CloudSteps,
-            PlanetRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
+            PlanetRadius, OccluderRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
             CloudBaseRadius, CloudTopRadius, CloudExtinction, CloudNoiseScale, CloudDetailScale,
             CloudCoverage, CloudDetailStrength, CloudDrift, CloudBrightness, Acc, Tr);
         CloudAtmoSegment(Ro, Rd, Center, Suns, COut, TExit, ATMO_STEPS,
-            PlanetRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
+            PlanetRadius, OccluderRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
             CloudBaseRadius, CloudTopRadius, CloudExtinction, CloudNoiseScale, CloudDetailScale,
             CloudCoverage, CloudDetailStrength, CloudDrift, CloudBrightness, Acc, Tr);
     }
@@ -442,7 +468,7 @@ float4 CloudAtmosphereRaymarch(
     {
         // No cloud layer on this ray (looking away, or clouds disabled).
         CloudAtmoSegment(Ro, Rd, Center, Suns, TEnter, TExit, ATMO_STEPS * 2,
-            PlanetRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
+            PlanetRadius, OccluderRadius, RayleighScaleHeight, MieScaleHeight, RayleighBeta, MieBeta, AtmoAmbient,
             CloudBaseRadius, CloudTopRadius, CloudExtinction, CloudNoiseScale, CloudDetailScale,
             CloudCoverage, CloudDetailStrength, CloudDrift, CloudBrightness, Acc, Tr);
     }

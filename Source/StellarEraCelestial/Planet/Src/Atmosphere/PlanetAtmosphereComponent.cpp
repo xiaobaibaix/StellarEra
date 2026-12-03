@@ -28,6 +28,7 @@ namespace
 	// 材质参数名，必须与 PlanetAtmosphereMaterialBuilder.cpp 一致。CameraPos / PlanetCenter
 	// 由材质从渲染侧取（CameraPositionWS / ObjectPositionWS），不经 C++ / MID，否则慢一帧。
 	const FName ParamPlanetRadius(TEXT("PlanetRadius"));
+	const FName ParamOccluderRadius(TEXT("OccluderRadius"));
 	const FName ParamShellRadius(TEXT("ShellRadius"));
 	const FName ParamRayleighScaleHeight(TEXT("RayleighScaleHeight"));
 	const FName ParamMieScaleHeight(TEXT("MieScaleHeight"));
@@ -52,6 +53,13 @@ namespace
 	const FName ParamCloudDetailStrength(TEXT("CloudDetailStrength"));
 	const FName ParamCloudDrift(TEXT("CloudDrift"));
 	const FName ParamCloudBrightness(TEXT("CloudBrightness"));
+	const FName ParamOceanRadius(TEXT("OceanRadius"));
+	const FName ParamOceanColor(TEXT("OceanColor"));
+	const FName ParamOceanSkyColor(TEXT("OceanSkyColor"));
+	const FName ParamOceanSpecular(TEXT("OceanSpecular"));
+	const FName ParamOceanSurfaceOpacity(TEXT("OceanSurfaceOpacity"));
+	const FName ParamOceanDepthFade(TEXT("OceanDepthFade"));
+	const FName ParamOceanBrightness(TEXT("OceanBrightness"));
 }
 
 UPlanetAtmosphereComponent::UPlanetAtmosphereComponent()
@@ -227,6 +235,7 @@ void UPlanetAtmosphereComponent::RefreshAtmosphereGeometry()
 	const float GroundRadiusCm = FMath::Min(Planet->GetMinSurfaceRadiusCm(), SurfaceRadiusCm);
 	AppliedGroundRadiusCm = GroundRadiusCm;
 	AtmosphereMID->SetScalarParameterValue(ParamPlanetRadius, GroundRadiusCm);
+	AtmosphereMID->SetScalarParameterValue(ParamOccluderRadius, SurfaceRadiusCm);
 	AtmosphereMID->SetScalarParameterValue(ParamShellRadius, ShellRadiusCm);
 	AtmosphereMID->SetScalarParameterValue(ParamRayleighScaleHeight, Scattering.RayleighScaleHeightCm);
 	AtmosphereMID->SetScalarParameterValue(ParamMieScaleHeight, Scattering.MieScaleHeightCm);
@@ -263,6 +272,16 @@ void UPlanetAtmosphereComponent::RefreshAtmosphereGeometry()
 	AtmosphereMID->SetScalarParameterValue(ParamCloudDetailScale, CloudDetailScale);
 	AtmosphereMID->SetScalarParameterValue(ParamCloudDetailStrength, CloudDetailStrength);
 	AtmosphereMID->SetScalarParameterValue(ParamCloudBrightness, CloudBrightness);
+
+	// ---- 海面 ---- 海平面就是基准半径（快照 R0）；没有低于海平面的地表时不画，免得盖住整颗星。
+	const bool bHasOcean = bOceanEnabled && GroundRadiusCm < SurfaceRadiusCm - 1.0f;
+	AtmosphereMID->SetScalarParameterValue(ParamOceanRadius, bHasOcean ? SurfaceRadiusCm : 0.0f);
+	AtmosphereMID->SetVectorParameterValue(ParamOceanColor, OceanColor);
+	AtmosphereMID->SetVectorParameterValue(ParamOceanSkyColor, OceanSkyColor);
+	AtmosphereMID->SetScalarParameterValue(ParamOceanSpecular, OceanSpecular);
+	AtmosphereMID->SetScalarParameterValue(ParamOceanSurfaceOpacity, FMath::Clamp(OceanSurfaceOpacity, 0.0f, 1.0f));
+	AtmosphereMID->SetScalarParameterValue(ParamOceanDepthFade, FMath::Max(OceanDepthFadeCm, 1.0f));
+	AtmosphereMID->SetScalarParameterValue(ParamOceanBrightness, OceanBrightness);
 
 	SetVisibility(true);
 }

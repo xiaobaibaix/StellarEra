@@ -531,27 +531,32 @@ void UCosmosSimulationSubsystem::IntegrateAttachedShipContact(UCosmosOrbitCompon
 		Probes = { FVector(R, 0, 0), FVector(-R, 0, 0), FVector(0, R, 0), FVector(0, -R, 0), FVector(0, 0, R), FVector(0, 0, -R) };
 	}
 
+	FCosmosBodyState& Body = Simulator.GetBodyMutable(Component.SimulatorIndex);
 	const FVector StartLocation = OwnerActor->GetActorLocation();
-	const FQuat Rotation = OwnerActor->GetActorQuat();
+	// 姿态必须取求解器本帧的解：Actor 上是上一帧写回的插值渲染姿态，接触用旧姿态配新角速度，
+	// 相位差会持续往静止的船里灌能量，表现为越跳越凶。
+	const FQuat Rotation(Body.Orientation.X, Body.Orientation.Y, Body.Orientation.Z, Body.Orientation.W);
 	FVector Location = StartLocation;
 
-	// 回转半径²（本地各轴）：按探针点分布估，I/m = 其余两轴坐标平方的均值之和。
-	FVector Gyration2 = FVector::ZeroVector;
+	// 回转半径²（本地各轴）按探针包围盒当实心长方体：I/m = (另两轴半长²之和)/3。
+	// 用表面探针点的均值会高估约 3 倍，船头触地后转得太慢，尾部砸下时把船弹起。
+	FBox ProbeBox(ForceInit);
 	for (const FVector& Probe : Probes)
 	{
-		Gyration2.X += Probe.Y * Probe.Y + Probe.Z * Probe.Z;
-		Gyration2.Y += Probe.X * Probe.X + Probe.Z * Probe.Z;
-		Gyration2.Z += Probe.X * Probe.X + Probe.Y * Probe.Y;
+		ProbeBox += Probe;
 	}
-	Gyration2 /= double(Probes.Num());
-	Gyration2 = Gyration2.ComponentMax(FVector(1.0e4));
+	const FVector Half = ProbeBox.GetExtent();
+	const FVector Gyration2 = FVector(
+		(Half.Y * Half.Y + Half.Z * Half.Z) / 3.0,
+		(Half.X * Half.X + Half.Z * Half.Z) / 3.0,
+		(Half.X * Half.X + Half.Y * Half.Y) / 3.0).ComponentMax(FVector(1.0e4));
 
 	const FGroundPlane Plane = Planet ? BuildGroundPlane(*Planet, Location, 15000.0) : FGroundPlane();
-	FCosmosBodyState& Body = Simulator.GetBodyMutable(Component.SimulatorIndex);
 	FVector AngularVelocity = FVector(Body.AngularVelocity) * TimeScale;
 
 	int32 LastContactCount = 0;
-	constexpr int32 SubSteps = 4;
+	// 子步按真实时长定（约 2 ms 一步）：固定 4 步在 30 fps 以下接不住 40 rad/s 的弹簧，落地会被弹起。
+	const int32 SubSteps = FMath::Clamp(FMath::CeilToInt(Dt * 480.0), 4, 64);
 	const double SubDt = Dt / SubSteps;
 	const double Stiffness = ShipContactFrequency * ShipContactFrequency;
 	const double Damping = 2.0 * ShipContactDampingRatio * ShipContactFrequency;
@@ -561,6 +566,8 @@ void UCosmosSimulationSubsystem::IntegrateAttachedShipContact(UCosmosOrbitCompon
 		FVector ContactAcceleration = FVector::ZeroVector;
 		FVector ContactTorque = FVector::ZeroVector;
 		int32 ContactCount = 0;
+		double WeightSum = 0.0;
+		const FVector LocalNormal = Rotation.UnrotateVector(Plane.Normal);
 
 		if (Plane.bNear)
 		{
@@ -578,29 +585,39 @@ void UCosmosSimulationSubsystem::IntegrateAttachedShipContact(UCosmosOrbitCompon
 				const double NormalSpeed = FVector::DotProduct(PointVelocity, Plane.Normal);
 				const FVector TangentVelocity = PointVelocity - NormalSpeed * Plane.Normal;
 
-				// 只推不吸：弹簧 + 阻尼的合力小于 0 时不作用；上限约 100 g 防止爆。
-				const double NormalAccel = FMath::Clamp(Stiffness * Penetration - Damping * NormalSpeed, 0.0, 1.0e5);
+				// 按该点沿法线的等效质量缩放：船头一个点触地时它推得动的只是「绕质心转」那部分，
+				// 不缩放就会把整船往上推、同时又猛转，尾部砸下来再弹一次。
+				const FVector LocalArm = Rotation.UnrotateVector(Arm);
+				const FVector ArmCrossN = FVector::CrossProduct(LocalArm, LocalNormal);
+				const FVector InvIArmCrossN(ArmCrossN.X / Gyration2.X, ArmCrossN.Y / Gyration2.Y, ArmCrossN.Z / Gyration2.Z);
+				const double Weight = 1.0 / (1.0 + FVector::DotProduct(
+					LocalNormal, FVector::CrossProduct(InvIArmCrossN, LocalArm)));
+
+				// 只推不吸：弹簧 + 阻尼的合力小于 0 时不作用。
+				const double NormalAccel = Weight * FMath::Clamp(Stiffness * Penetration - Damping * NormalSpeed, 0.0, 1.0e6);
 				FVector PointAcceleration = NormalAccel * Plane.Normal;
 
-				// 库仑摩擦，且一个子步内最多把切向速度刹到 0，不会反向。
+				// 库仑摩擦，且一个子步内最多把该点切向速度刹到 0，不会反向。
 				const double TangentSpeed = TangentVelocity.Size();
 				if (TangentSpeed > 1.0e-3)
 				{
 					PointAcceleration -= (TangentVelocity / TangentSpeed)
-						* FMath::Min(ShipContactFriction * NormalAccel, TangentSpeed / SubDt);
+						* FMath::Min(ShipContactFriction * NormalAccel, Weight * TangentSpeed / SubDt);
 				}
 
 				ContactAcceleration += PointAcceleration;
 				ContactTorque += FVector::CrossProduct(Arm, PointAcceleration);
 				++ContactCount;
+				WeightSum += Weight;
 			}
 		}
 
 		if (ContactCount > 0)
 		{
-			// 按接触点数取平均：平底落地和一个角着地都是同一根弹簧的刚度，力矩靠力臂区分。
-			ContactAcceleration /= double(ContactCount);
-			ContactTorque /= double(ContactCount);
+			// 按等效质量之和归一：平底落地与单点着地下沉深度相近，单点时力主要变成力矩。
+			const double Normalizer = FMath::Max(1.0, WeightSum);
+			ContactAcceleration /= Normalizer;
+			ContactTorque /= Normalizer;
 			const FVector LocalTorque = Rotation.UnrotateVector(ContactTorque);
 			const FVector LocalAlpha(
 				LocalTorque.X / Gyration2.X, LocalTorque.Y / Gyration2.Y, LocalTorque.Z / Gyration2.Z);

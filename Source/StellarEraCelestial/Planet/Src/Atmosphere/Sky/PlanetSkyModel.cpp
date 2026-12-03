@@ -6,9 +6,8 @@ namespace
 	constexpr float MieG = 0.8f;
 	constexpr float Pi = 3.14159265358979323846f;
 
-	// 太阳仰角淡出窗口（正弦值），-15° .. +1°，抄自 .ush 的 smoothstep(-0.26, 0.02, ...)。
-	constexpr float SunVisFadeStart = -0.26f;
-	constexpr float SunVisFadeEnd = 0.02f;
+	// 太阳淡出窗口半宽（正弦值），围绕采样点对海平面球的几何地平线，与 .ush 一致。
+	constexpr float SunVisFadeHalfWidth = 0.03f;
 
 	float RayleighPhase(float CosTheta)
 	{
@@ -173,8 +172,10 @@ FLinearColor PlanetSky::SampleDirection(const FModelInput& Input, const FVector&
 				// 阴影判据抄 .ush：采样点相对球心的方向与太阳方向的点积 / 半径。
 				const float SinSunElevation =
 					FVector::DotProduct(Offset, Sun.Direction) / FMath::Max(Radius, 1.0f);
-				const float SunVisibility =
-					FMath::SmoothStep(SunVisFadeStart, SunVisFadeEnd, SinSunElevation);
+				const float RatioOcc = Input.SurfaceRadiusCm / FMath::Max(Radius, 1.0f);
+				const float SinHorizon = RatioOcc < 1.0f ? -FMath::Sqrt(1.0f - RatioOcc * RatioOcc) : 0.0f;
+				const float SunVisibility = FMath::SmoothStep(SinHorizon - SunVisFadeHalfWidth,
+					SinHorizon + SunVisFadeHalfWidth, SinSunElevation);
 				if (SunVisibility <= 0.0f)
 				{
 					continue;

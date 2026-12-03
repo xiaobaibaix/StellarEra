@@ -27,30 +27,33 @@ const TCHAR* const AtmosphereAssetPath = TEXT("/Game/Code/Planet/Materials/M_Pla
 // 壳的单次散射。云 / 密度 / 相位与积分循环必须在 /Project/PlanetClouds.ush：本字符串
 // 注入 CustomExpressionN 的函数体，体内不能定义函数；.ush 在函数定义前 #include。
 // 积分按云层分段跑，否则云段只有一两个采样点，透过率被按死成黑楔形。
-// 坐标统一为绝对世界坐标（cm），WorldPos / CameraPos / PlanetCenter 均从渲染侧取。
+// WorldPos / CameraPos / PlanetCenter 均从渲染侧取（LWC），HLSL 内换成相机相对坐标再算。
 const TCHAR* const AtmosphereHLSL = TEXT(R"(
 // 改 Shaders/PlanetClouds.ush 之后必须把这个数字 +1，否则画面不会有任何变化。
 // 材质资产的 shader map id 只吃 Custom 节点的 Code 与 IncludeFilePaths 两项，
 // .ush 的内容不进哈希（实测：改完 .ush 重跑 BuildAtmosphereMaterial、
 // 再 RecompileMaterial，连亮度参数 1→4 都逐像素相同，说明拿到的还是旧编译产物）。
 // 这个常量本身不参与运算，只用来改 Code 字符串 → 改哈希 → 强制重编译。
-#define PLANET_CLOUDS_VERSION 11
+#define PLANET_CLOUDS_VERSION 15
 
-float3 ro = CameraPos;
-float3 rd = normalize(WorldPos - CameraPos);
+// 一律用相机相对坐标：绝对坐标在 1.5e12 cm 处 float ULP ≈ 1.3 km，海面会整片抖。
+// LWCxxx 是 Custom 节点给 LWC 输入自动生成的双精度同名参数。
+float3 oc = WSSubtractDemote(LWCCameraPos, LWCPlanetCenter);
+float3 rd = normalize(WSSubtractDemote(LWCWorldPos, LWCCameraPos));
+float3 ro = float3(0.0, 0.0, 0.0);
+float3 center = -oc;
 
 // 双面材质下，同一屏幕位置的正反面各出一个片元。不剔掉多余的一面，
 // 大气会被混合两遍（颜色约翻倍、透射率平方），ray march 也白跑一遍。
 // 符号约定：正面 +1、背面 -1（MaterialTemplate.ush 的 GetFloatFacingSign，D3D 分支）。
 // 相机在壳内就要背面，在壳外就要正面。
-float sideWanted = (length(ro - PlanetCenter) < ShellRadius) ? -1.0 : 1.0;
+float sideWanted = (length(oc) < ShellRadius) ? -1.0 : 1.0;
 if (TwoSidedSign * sideWanted < 0.0)
 {
     return float4(0.0, 0.0, 0.0, 0.0);
 }
 
 // 与外球（壳）求交
-float3 oc = ro - PlanetCenter;
 float bOuter = dot(oc, rd);
 float cOuter = dot(oc, oc) - ShellRadius * ShellRadius;
 float discOuter = bOuter * bOuter - cOuter;
@@ -92,7 +95,25 @@ if (tScene > 0.0 && tScene < tExit)
 {
     tExit = tScene;
 }
-if (tExit <= tEnter)
+
+// 解析海面：海底体素比海平面低几十 km，不在海面停下，射线会多穿一层最密的"空气"，
+// 从亮部斜看暗部时那层被照亮叠上去，就是暗部边缘的亮带。海面不写深度，只在这里画。
+float tOcean = -1.0;
+if (OceanRadius > 0.0)
+{
+    float cOcean = dot(oc, oc) - OceanRadius * OceanRadius;
+    float discOcean = bOuter * bOuter - cOcean;
+    if (discOcean >= 0.0)
+    {
+        float tHit = -bOuter - sqrt(discOcean);
+        if (tHit > 0.0 && tHit < tScene)
+        {
+            tOcean = tHit;
+            tExit = min(tExit, tOcean);
+        }
+    }
+}
+if (tExit <= tEnter && tOcean < 0.0)
 {
     return float4(0.0, 0.0, 0.0, 0.0);
 }
@@ -100,19 +121,63 @@ if (tExit <= tEnter)
 // 相位与积分全部在 CloudAtmosphereRaymarch 里（/Project/PlanetClouds.ush）。
 // 上面求出来的 tEnter / tExit 已经是"撞地或撞场景深度"之后的区间，
 // 函数内部再按云层切成三段有序积分，所以这里只负责一件事：把输入摊平成参数表。
-float4 march = CloudAtmosphereRaymarch(
-    ro, rd, PlanetCenter,
+float4 march = float4(0.0, 0.0, 0.0, 0.0);
+if (tExit > tEnter)
+{
+march = CloudAtmosphereRaymarch(
+    ro, rd, center,
     SunDirection0.rgb, SunDirection1.rgb, SunDirection2.rgb, SunDirection3.rgb,
     SunRadiance0.rgb, SunRadiance1.rgb, SunRadiance2.rgb, SunRadiance3.rgb,
     SunCount,
-    tEnter, tExit, PlanetRadius,
+    tEnter, tExit, PlanetRadius, OccluderRadius,
     RayleighScaleHeight, MieScaleHeight,
     RayleighBeta.rgb, MieBeta.rgb, AtmosphereAmbient,
     CloudBaseRadius, CloudTopRadius, CloudExtinction,
     CloudNoiseScale, CloudDetailScale, CloudCoverage,
     CloudDetailStrength, CloudDrift, CloudBrightness);
+}
+float3 atmoRgb = march.rgb * SunIntensity.rgb;
+if (tOcean < 0.0)
+{
+    return float4(atmoRgb, march.a);
+}
 
-return float4(march.rgb * SunIntensity.rgb, march.a);
+// 沿用壳的合成约定（屏幕 = Emissive·α + 背景·(1−α)，大气贡献 = atmoRgb·march.a），
+// 水面只在大气透射 T 之后叠上去；a = 0 时输出与无海面逐位相同。
+float3 n = normalize(rd * tOcean - center);
+float cosV = saturate(dot(n, -rd));
+float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+float depthCm = max(tScene - tOcean, 0.0);
+float a = lerp(OceanSurfaceOpacity, 1.0, 1.0 - exp(-depthCm / max(OceanDepthFade, 1.0)));
+
+float3 sunDir[4] = { SunDirection0.rgb, SunDirection1.rgb, SunDirection2.rgb, SunDirection3.rgb };
+float3 sunRad[4] = { SunRadiance0.rgb, SunRadiance1.rgb, SunRadiance2.rgb, SunRadiance3.rgb };
+float3 body = float3(0.0, 0.0, 0.0);
+float3 refl = float3(0.0, 0.0, 0.0);
+[unroll]
+for (int s = 0; s < 4; ++s)
+{
+    if (s < (int)SunCount)
+    {
+        float ndl = dot(n, sunDir[s]);
+        float3 h = normalize(sunDir[s] - rd);
+        float spec = pow(saturate(dot(n, h)), 256.0) * step(0.0, ndl);
+        // 阳光到海面也要穿过大气：晨昏处 τ 大，海面变暗变橙；天空反射跟着同一透射率走，暗面不再泛蓝。
+        float3 sunTr = (ndl > -0.03)
+            ? PlanetSunTransmittance(OceanRadius, ndl, OccluderRadius,
+                RayleighScaleHeight, MieScaleHeight, RayleighBeta.rgb, MieBeta.rgb)
+            : float3(0.0, 0.0, 0.0);
+        float3 sunAtSea = sunRad[s] * sunTr;
+        body += sunAtSea * saturate(ndl);
+        refl += sunAtSea * (fresnel * OceanSkyColor.rgb * smoothstep(-0.03, 0.03, ndl)
+            + OceanSpecular * fresnel * spec);
+    }
+}
+body = body * OceanColor.rgb + OceanColor.rgb * AtmosphereAmbient;
+float T = 1.0 - march.a;
+float alpha = 1.0 - T * (1.0 - a);
+float3 lit = atmoRgb * march.a + T * (a * body + refl) * OceanBrightness;
+return float4(lit / max(alpha, 1e-4), alpha);
 )");
 
 // helper 带 Atmo 前缀：unity 构建把同模块 .cpp 并进一个编译单元，匿名命名空间也在
@@ -190,6 +255,8 @@ bool BuildPlanetAtmosphereMaterial(FString& OutError)
 	// --- 参数节点。初值与 0.75km 行星上 ComputeShellScatteringParams 的量级一致，
 	// --- 组件会在 BeginPlay 里按实际行星半径覆盖。
 	UMaterialExpressionScalarParameter* PlanetRadius = AddAtmoScalarParam(Material, TEXT("PlanetRadius"), 75000.0f, -800, -400);
+	// 本影判据用的遮挡球（海平面），与 PlanetRadius（最低地表，只管密度与撞地）分开。
+	UMaterialExpressionScalarParameter* OccluderRadius = AddAtmoScalarParam(Material, TEXT("OccluderRadius"), 75000.0f, -1000, -400);
 	UMaterialExpressionScalarParameter* ShellRadius = AddAtmoScalarParam(Material, TEXT("ShellRadius"), 78750.0f, -800, -300);
 	UMaterialExpressionScalarParameter* RayleighScaleHeight = AddAtmoScalarParam(Material, TEXT("RayleighScaleHeight"), 1181.25f, -800, -200);
 	UMaterialExpressionScalarParameter* MieScaleHeight = AddAtmoScalarParam(Material, TEXT("MieScaleHeight"), 236.25f, -800, -100);
@@ -205,6 +272,22 @@ bool BuildPlanetAtmosphereMaterial(FString& OutError)
 	// 0.02 由 CPU 侧模型扫出来：背阳切向弦 sRGB≈25/41/54，向阳侧只多约 +18。
 	UMaterialExpressionScalarParameter* AtmosphereAmbient =
 		AddAtmoScalarParam(Material, TEXT("AtmosphereAmbient"), 0.02f, -800, 150);
+
+	// ---- 解析海面 ---- OceanRadius = 0 关闭；其余是外观，组件写实际值。
+	UMaterialExpressionScalarParameter* OceanRadius =
+		AddAtmoScalarParam(Material, TEXT("OceanRadius"), 0.0f, -1200, -400);
+	UMaterialExpressionVectorParameter* OceanColor = AddAtmoVectorParam(Material, TEXT("OceanColor"),
+		FLinearColor(0.01f, 0.04f, 0.09f, 1.0f), -1200, -300);
+	UMaterialExpressionVectorParameter* OceanSkyColor = AddAtmoVectorParam(Material, TEXT("OceanSkyColor"),
+		FLinearColor(0.25f, 0.45f, 0.8f, 1.0f), -1200, -200);
+	UMaterialExpressionScalarParameter* OceanSpecular =
+		AddAtmoScalarParam(Material, TEXT("OceanSpecular"), 20.0f, -1200, -100);
+	UMaterialExpressionScalarParameter* OceanSurfaceOpacity =
+		AddAtmoScalarParam(Material, TEXT("OceanSurfaceOpacity"), 0.4f, -1200, 0);
+	UMaterialExpressionScalarParameter* OceanDepthFade =
+		AddAtmoScalarParam(Material, TEXT("OceanDepthFade"), 3000.0f, -1200, 100);
+	UMaterialExpressionScalarParameter* OceanBrightness =
+		AddAtmoScalarParam(Material, TEXT("OceanBrightness"), 1.0f, -1200, 200);
 
 	// 相机位置取视图 uniform（CameraPositionWS），不由 C++ 每帧写 MID —— 组件 Tick
 	// 早于视口 Tick，写进去的位置总慢一帧，快速移动时行星边缘会出硬边暖白色带。
@@ -299,6 +382,7 @@ bool BuildPlanetAtmosphereMaterial(FString& OutError)
 	AddAtmoCustomInput(Custom, TEXT("WorldPos"), WorldPos);
 	AddAtmoCustomInput(Custom, TEXT("CameraPos"), CameraPos);
 	AddAtmoCustomInput(Custom, TEXT("PlanetRadius"), PlanetRadius);
+	AddAtmoCustomInput(Custom, TEXT("OccluderRadius"), OccluderRadius);
 	AddAtmoCustomInput(Custom, TEXT("ShellRadius"), ShellRadius);
 	AddAtmoCustomInput(Custom, TEXT("PlanetCenter"), PlanetCenter);
 	for (int32 Index = 0; Index < PlanetClouds::MaxSuns; ++Index)
@@ -324,6 +408,13 @@ bool BuildPlanetAtmosphereMaterial(FString& OutError)
 	AddAtmoCustomInput(Custom, TEXT("CloudDetailStrength"), CloudDetailStrength);
 	AddAtmoCustomInput(Custom, TEXT("CloudDrift"), CloudDrift);
 	AddAtmoCustomInput(Custom, TEXT("CloudBrightness"), CloudBrightness);
+	AddAtmoCustomInput(Custom, TEXT("OceanRadius"), OceanRadius);
+	AddAtmoCustomInput(Custom, TEXT("OceanColor"), OceanColor);
+	AddAtmoCustomInput(Custom, TEXT("OceanSkyColor"), OceanSkyColor);
+	AddAtmoCustomInput(Custom, TEXT("OceanSpecular"), OceanSpecular);
+	AddAtmoCustomInput(Custom, TEXT("OceanSurfaceOpacity"), OceanSurfaceOpacity);
+	AddAtmoCustomInput(Custom, TEXT("OceanDepthFade"), OceanDepthFade);
+	AddAtmoCustomInput(Custom, TEXT("OceanBrightness"), OceanBrightness);
 
 	Custom->RebuildOutputs();
 
